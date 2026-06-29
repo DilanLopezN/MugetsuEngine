@@ -1,0 +1,101 @@
+-- Helpers pequenos para evitar strings UTF-8 quebradas nos campos de texto.
+-- O erro mais comum aqui e apagar só 1 byte de um caractere com acento.
+
+local ok, mod = pcall(require, "utf8")
+local utf8mod = ok and mod or rawget(_G, "utf8")
+local U = {}
+
+local function isContinuation(b)
+    return b and b >= 0x80 and b <= 0xBF
+end
+
+local function validChunk(s)
+    if not utf8mod or not utf8mod.len then return true end
+    local okLen, len = pcall(utf8mod.len, s)
+    return okLen and len ~= nil
+end
+
+local function charLenAt(s, i)
+    local b = s:byte(i)
+    if not b then return nil end
+    if b < 0x80 then return 1 end
+
+    local len
+    if b >= 0xC2 and b <= 0xDF then
+        len = 2
+    elseif b >= 0xE0 and b <= 0xEF then
+        len = 3
+    elseif b >= 0xF0 and b <= 0xF4 then
+        len = 4
+    else
+        return nil
+    end
+
+    if i + len - 1 > #s then return nil end
+    for j = i + 1, i + len - 1 do
+        if not isContinuation(s:byte(j)) then return nil end
+    end
+
+    local chunk = s:sub(i, i + len - 1)
+    if not validChunk(chunk) then return nil end
+    return len
+end
+
+function U.clean(s)
+    if type(s) ~= "string" then return "" end
+    local out, i = {}, 1
+    while i <= #s do
+        local len = charLenAt(s, i)
+        if len then
+            out[#out + 1] = s:sub(i, i + len - 1)
+            i = i + len
+        else
+            i = i + 1
+        end
+    end
+    return table.concat(out)
+end
+
+function U.backspace(s)
+    s = U.clean(s)
+    if s == "" then return "" end
+
+    if utf8mod and utf8mod.offset then
+        local okOffset, idx = pcall(utf8mod.offset, s, -1)
+        if okOffset and idx then
+            return s:sub(1, idx - 1)
+        end
+    end
+
+    local lastStart, i = nil, 1
+    while i <= #s do
+        local len = charLenAt(s, i)
+        if len then
+            lastStart = i
+            i = i + len
+        else
+            i = i + 1
+        end
+    end
+
+    if lastStart then return s:sub(1, lastStart - 1) end
+    return ""
+end
+
+function U.append(s, t, maxBytes)
+    s = U.clean(s)
+    t = U.clean(t)
+    if maxBytes and #s + #t > maxBytes then return s end
+    return s .. t
+end
+
+function U.len(s)
+    s = U.clean(s)
+    if utf8mod and utf8mod.len then
+        local okLen, len = pcall(utf8mod.len, s)
+        if okLen and len then return len end
+    end
+    return #s
+end
+
+return U

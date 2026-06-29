@@ -1,0 +1,20 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: mugetsu-db
+    environment:
+      POSTGRES_USER: mugetsu
+      POSTGRES_PASSWORD: mugetsu
+      POSTGRES_DB: mugetsu
+    ports:
+      - "55432:5432" # porta alta p/ não conflitar com outros Postgres do host
+    volumes:
+      - mugetsu_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mugetsu -d mugetsu"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  mugetsu_pgdata:
