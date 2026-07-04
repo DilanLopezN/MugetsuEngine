@@ -1,0 +1,1 @@
+Coloque aqui os PNGs de fundo dos mapas (alta qualidade). Nas Propriedades do Mapa (editor), preencha o campo 'Fundo (PNG)' com o nome do arquivo — ex.: floresta ou floresta.png. O PNG é esticado para cobrir o mapa inteiro, atrás dos tiles.

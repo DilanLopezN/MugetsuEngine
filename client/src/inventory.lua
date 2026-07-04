@@ -92,6 +92,16 @@ function Inventory:draw(drag)
         end
     end
     love.graphics.setColor(1, 1, 1)
+    -- tooltip do item sob o mouse (some enquanto arrasta)
+    if not drag then
+        local mx, my = love.mouse.getPosition()
+        local hi = self:hitSlot(mx, my)
+        local hs = hi and self:itemAt(hi)
+        if hs then
+            local text = require("src.tipinfo").item(hs.num)
+            if text then require("src.widgets").tooltip(text, mx, my) end
+        end
+    end
 end
 
 return Inventory

@@ -24,6 +24,10 @@ function Skin.init()
     Skin.base  = love.graphics.newFont(13)
     Skin.small = love.graphics.newFont(11)
     Skin.big   = love.graphics.newFont(18)
+    local ok, Runtime = pcall(require, "src.ui.skinruntime")
+    if ok and Runtime and Runtime.setTheme then
+        Runtime.setTheme(os.getenv("MUGETSU_UI_THEME") or Skin.theme or "default")
+    end
     return Skin.base
 end
 

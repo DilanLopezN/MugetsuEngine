@@ -31,6 +31,13 @@ func (p *Player) getStat(stat int) int32 {
 			}
 		}
 	}
+	// % nos atributos vindo de buffs/debuffs de Técnica Inata (pode ser negativo)
+	if pct := p.buffStatPct(); pct != 0 {
+		v = v * (100 + pct) / 100
+		if v < 1 {
+			v = 1
+		}
+	}
 	return v
 }
 
@@ -132,6 +139,12 @@ func (g *Game) unequipItem(c *Client, eqSlot byte) {
 func (g *Game) recalcVitals(p *Player) {
 	newMaxHP := maxHPFor(p.level, p.getStat(StatEnd))
 	newMaxMP := maxMPFor(p.level, p.getStat(StatInt))
+	if hpPct := p.passivePct(g, PassiveMaxHPPct, 0); hpPct > 0 {
+		newMaxHP += newMaxHP * hpPct / 100
+	}
+	if eaPct := p.passivePct(g, PassiveMaxEAPct, 0); eaPct > 0 {
+		newMaxMP += newMaxMP * eaPct / 100
+	}
 	// boost direto de maxHP/maxMP do dojutsu ativo
 	if p.dojutsu != 0 {
 		if p.dojutsuBoost == BoostMaxHP {
@@ -140,26 +153,87 @@ func (g *Game) recalcVitals(p *Player) {
 			newMaxMP += p.dojutsuBoostAmt
 		}
 	}
+	// pontos alocados direto em HP/EA (painel de status)
+	newMaxHP += p.hpPoints * pointHPGain
+	newMaxMP += p.eaPoints * pointEAGain
+	// % de buffs/debuffs de Técnica Inata / transformação (com sinal)
+	if pct := p.buffHPPct(); pct != 0 {
+		newMaxHP += newMaxHP * pct / 100
+	}
+	if pct := p.buffMPPct(); pct != 0 {
+		newMaxMP += newMaxMP * pct / 100
+	}
+	// acúmulos de kokusen aumentam a EA máxima
+	if p.kokEAPct > 0 {
+		newMaxMP += newMaxMP * p.kokEAPct / 100
+	}
+	if newMaxHP < 1 {
+		newMaxHP = 1
+	}
+	if newMaxMP < 0 {
+		newMaxMP = 0
+	}
+	// EAR: base por level + Vontade, mais os pontos diretos do painel
+	newMaxEAR := maxEARFor(p.level, p.getStat(StatWill)) + p.earPoints*pointEARGain
+	if newMaxEAR < 0 {
+		newMaxEAR = 0
+	}
 	if p.hp > newMaxHP {
 		p.hp = newMaxHP
 	}
 	if p.mp > newMaxMP {
 		p.mp = newMaxMP
 	}
-	p.maxHp, p.maxMp = newMaxHP, newMaxMP
+	if p.ear > newMaxEAR {
+		p.ear = newMaxEAR
+	}
+	p.maxHp, p.maxMp, p.maxEar = newMaxHP, newMaxMP, newMaxEAR
 	p.send(vitalsPacket(p))
 	g.toMap(p.mapNum, playerVitalsPacket(p), p)
 }
 
 // ---- use stat point ----
 
+// pseudo-stats alocáveis além dos 5 atributos: ponto direto em HP/EA máximos
+// e em refinamento de domínio (decide colisões de domínio, ver domain.go)
+const (
+	StatHP       = StatCount     // 5: +pointHPGain de HP máx por ponto
+	StatEA       = StatCount + 1 // 6: +pointEAGain de EA máx por ponto
+	StatRefine   = StatCount + 2 // 7: +1 refinamento de domínio por ponto
+	StatEAR      = StatCount + 3 // 8: +pointEARGain de EAR máx por ponto
+	pointHPGain  = 15
+	pointEAGain  = 10
+	pointEARGain = 10
+)
+
 func (g *Game) useStatPoint(c *Client, stat byte) {
 	p := g.byClient[c]
-	if p == nil || int(stat) >= StatCount {
+	if p == nil || int(stat) > StatEAR {
 		return
 	}
 	if p.points < 1 {
 		p.send(actionMsg("Sem pontos de atributo disponíveis.", p.x, p.y, colWhite))
+		return
+	}
+	// HP/EA/EAR/refinamento: o ponto vai direto no valor (fora dos 5 atributos)
+	if int(stat) >= StatHP {
+		p.points--
+		switch int(stat) {
+		case StatHP:
+			p.hpPoints++
+			p.send(actionMsg("+"+strconv.Itoa(pointHPGain)+" HP máximo!", p.x, p.y, colGreen))
+		case StatEA:
+			p.eaPoints++
+			p.send(actionMsg("+"+strconv.Itoa(pointEAGain)+" EA máxima!", p.x, p.y, colGreen))
+		case StatEAR:
+			p.earPoints++
+			p.send(actionMsg("+"+strconv.Itoa(pointEARGain)+" EAR máxima!", p.x, p.y, colGreen))
+		default:
+			p.refinePoints++
+			p.send(actionMsg("+Refinamento de domínio! ("+strconv.Itoa(int(p.refinePoints))+")", p.x, p.y, colGreen))
+		}
+		g.recalcVitals(p)
+		g.sendStats(p)
 		return
 	}
 	if p.stats[stat] >= 32767 { // cap razoável
@@ -207,6 +281,10 @@ func (g *Game) initStats(p *Player, acc *Account) {
 	if acc != nil && acc.Char != nil {
 		p.stats = acc.Char.Stats
 		p.points = acc.Char.Points
+		p.hpPoints = acc.Char.HpPoints
+		p.eaPoints = acc.Char.EaPoints
+		p.earPoints = acc.Char.EarPoints
+		p.refinePoints = acc.Char.RefinePts
 		p.equip = acc.Char.Equipment
 		// valida: se algum stat for 0, inicializa com 1
 		for i := 0; i < StatCount; i++ {
@@ -253,7 +331,9 @@ func mapWornEqPacket(p *Player) []byte {
 }
 
 // S_STATS = [int32 str][int32 end][int32 int][int32 agi][int32 will][int32 points]
-// envia os stats COM bônus de equipamento (getStat) + pontos livres
+//           [int32 hpPts][int32 eaPts][int32 refinePts]
+// envia os stats COM bônus de equipamento (getStat) + pontos livres + pontos
+// alocados direto em HP/EA/refinamento
 func statsPacket(p *Player, g *Game) []byte {
 	b := NewBuffer()
 	b.WriteInt32(S_STATS)
@@ -261,5 +341,9 @@ func statsPacket(p *Player, g *Game) []byte {
 		b.WriteInt32(p.getStat(i))
 	}
 	b.WriteInt32(p.points)
+	b.WriteInt32(p.hpPoints)
+	b.WriteInt32(p.eaPoints)
+	b.WriteInt32(p.refinePoints)
+	b.WriteInt32(p.earPoints) // EAR no FIM do wire (compat)
 	return frame(b)
 }

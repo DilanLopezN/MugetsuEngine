@@ -44,9 +44,17 @@ type Store interface {
 
 	LoadAllClasses() (map[int32]*ClassDef, error)
 	SaveClass(num int32, d *ClassDef) error
+	LoadAllClans() (map[int32]*ClanDef, error)
+	SaveClan(num int32, d *ClanDef) error
 
 	LoadAllDojutsus() (map[int32]*DojutsuDef, error)
 	SaveDojutsu(num int32, d *DojutsuDef) error
+
+	LoadAllWeathers() (map[int32]*WeatherDef, error)
+	SaveWeather(num int32, d *WeatherDef) error
+
+	LoadAllPassives() (map[int32]*PassiveDef, error)
+	SavePassive(num int32, d *PassiveDef) error
 
 	LoadAllTransforms() (map[int32]*TransformDef, error)
 	SaveTransform(num int32, d *TransformDef) error
@@ -84,7 +92,10 @@ type MemStore struct {
 	crafts     map[int32]*CraftDef
 	sprites    map[int32]*SpriteDef
 	classes    map[int32]*ClassDef
+	clans      map[int32]*ClanDef
 	dojutsus   map[int32]*DojutsuDef
+	passives   map[int32]*PassiveDef
+	weathers   map[int32]*WeatherDef
 }
 
 func NewMemStore() *MemStore {
@@ -94,7 +105,9 @@ func NewMemStore() *MemStore {
 		quests: make(map[int32]*QuestDef), sprites: make(map[int32]*SpriteDef),
 		transforms: make(map[int32]*TransformDef), summons: make(map[int32]*SummonDef),
 		resources: make(map[int32]*ResourceDef), crafts: make(map[int32]*CraftDef),
-		classes: make(map[int32]*ClassDef), dojutsus: make(map[int32]*DojutsuDef)}
+		classes: make(map[int32]*ClassDef), dojutsus: make(map[int32]*DojutsuDef),
+		clans:    make(map[int32]*ClanDef),
+		passives: make(map[int32]*PassiveDef)}
 }
 
 func (s *MemStore) LoadAccount(login string) (*Account, error) {
@@ -305,6 +318,26 @@ func (s *MemStore) SaveClass(num int32, d *ClassDef) error {
 	return nil
 }
 
+func (s *MemStore) LoadAllClans() (map[int32]*ClanDef, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[int32]*ClanDef, len(s.clans))
+	for k, v := range s.clans {
+		out[k] = v
+	}
+	return out, nil
+}
+
+func (s *MemStore) SaveClan(num int32, d *ClanDef) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.clans == nil {
+		s.clans = make(map[int32]*ClanDef)
+	}
+	s.clans[num] = d
+	return nil
+}
+
 func (s *MemStore) LoadAllDojutsus() (map[int32]*DojutsuDef, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -319,6 +352,43 @@ func (s *MemStore) SaveDojutsu(num int32, d *DojutsuDef) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.dojutsus[num] = d
+	return nil
+}
+
+func (s *MemStore) LoadAllWeathers() (map[int32]*WeatherDef, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[int32]*WeatherDef, len(s.weathers))
+	for k, v := range s.weathers {
+		out[k] = v
+	}
+	return out, nil
+}
+
+func (s *MemStore) SaveWeather(num int32, d *WeatherDef) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.weathers == nil {
+		s.weathers = make(map[int32]*WeatherDef)
+	}
+	s.weathers[num] = d
+	return nil
+}
+
+func (s *MemStore) LoadAllPassives() (map[int32]*PassiveDef, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[int32]*PassiveDef, len(s.passives))
+	for k, v := range s.passives {
+		out[k] = v
+	}
+	return out, nil
+}
+
+func (s *MemStore) SavePassive(num int32, d *PassiveDef) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.passives[num] = d
 	return nil
 }
 

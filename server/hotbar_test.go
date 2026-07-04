@@ -43,7 +43,7 @@ func TestHotbarAutoAddsLearnedSpell(t *testing.T) {
 		t.Fatal("não aprendeu a spell 1")
 	}
 	if p.hotbar[0].Type != HotbarSpell || p.hotbar[0].Num != 1 {
-		t.Fatalf("jutsu aprendido não entrou no hotbar: %+v", p.hotbar[0])
+		t.Fatalf("técnica aprendida não entrou no hotbar: %+v", p.hotbar[0])
 	}
 	// aprender de novo não duplica
 	g.learnSpell(p, 1)
@@ -54,28 +54,31 @@ func TestHotbarAutoAddsLearnedSpell(t *testing.T) {
 		}
 	}
 	if count != 1 {
-		t.Fatalf("jutsu duplicado no hotbar: %d", count)
+		t.Fatalf("técnica duplicada no hotbar: %d", count)
 	}
 }
 
 func TestHotbarCreatorCanTestUnlearnedSpell(t *testing.T) {
 	store := NewMemStore()
 	g := NewGame(NewWorld(store), store)
-	g.spellDefs[40] = &SpellDef{Num: 40, Name: "Teste Chakra", Type: SpellTypeHealMP, Vital: 7, MPCost: 999}
+	g.world.GetMap(1).Moral = 0 // zona perigosa: técnicas liberadas
+	g.spellDefs[40] = &SpellDef{Num: 40, Name: "Teste Chakra", Type: SpellTypeHealMP, Vital: 7, MPCost: 10}
 	p := g.mkPlayer(t, 1, 5, 5, DirDown)
 	p.spells = nil
-	p.mp = 0
+	p.mp = 20
 	p.maxMp = 100
 	g.hotbarChange(p.client, 0, HotbarSpell, 40)
 
 	g.hotbarUse(p.client, 0)
-	if p.mp != 0 {
+	if p.mp != 20 {
 		t.Fatalf("jogador comum não deveria testar spell não aprendida: mp=%d", p.mp)
 	}
 
+	// creator casta a spell NÃO aprendida, mas o custo de EA vale igual:
+	// 20 - 10 (custo) + 7 (cura de EA) = 17
 	p.access = AccessCreator
 	g.hotbarUse(p.client, 0)
-	if p.mp != 7 {
-		t.Fatalf("creator não lançou spell de teste pela hotbar: mp=%d", p.mp)
+	if p.mp != 17 {
+		t.Fatalf("creator deveria castar pagando o custo (mp 17), veio mp=%d", p.mp)
 	}
 }

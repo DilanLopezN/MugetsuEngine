@@ -76,6 +76,7 @@ func TestMultiplayerAndEditor(t *testing.T) {
 	m.Tiles[3][4].Data2 = 8
 	m.Tiles[3][4].Data3 = 9
 	m.Tiles[5][5].DirBlock = 6
+	m.Background = "vila.png" // PNG de fundo (assets/backgrounds)
 	save := NewBuffer()
 	save.WriteInt32(C_SAVE_MAP)
 	WriteMap(save, 1, m)
@@ -94,6 +95,9 @@ func TestMultiplayerAndEditor(t *testing.T) {
 	}
 	if m2.Tiles[5][5].DirBlock != 6 {
 		t.Fatalf("dirBlock não persistiu: %d", m2.Tiles[5][5].DirBlock)
+	}
+	if m2.Background != "vila.png" {
+		t.Fatalf("background não persistiu: %q", m2.Background)
 	}
 }
 
@@ -695,7 +699,7 @@ func TestSpellEditor(t *testing.T) {
 
 	nd := &SpellDef{Num: 20, Name: "Chidori", Desc: "Lança elétrica.", Type: SpellTypeDamageHP,
 		MPCost: 30, LevelReq: 8, Vital: 70, Range: 1, Icon: 30, CDTime: 5000, IsAoE: 1, AoE: 1,
-		Shape: SpellShapeCone, RequireDomain: 6}
+		Shape: SpellShapeCone, RequireDomain: 6, RequireInata: 12}
 	save := NewBuffer()
 	save.WriteInt32(C_SAVE_SPELL)
 	writeSpellDef(save, nd)
@@ -704,7 +708,8 @@ func TestSpellEditor(t *testing.T) {
 	defs = readCatalog()
 	got := defs[20]
 	if got == nil || got.Name != "Chidori" || got.Vital != 70 || got.Type != SpellTypeDamageHP ||
-		got.MPCost != 30 || got.IsAoE != 1 || got.AoE != 1 || got.Shape != SpellShapeCone || got.RequireDomain != 6 {
+		got.MPCost != 30 || got.IsAoE != 1 || got.AoE != 1 || got.Shape != SpellShapeCone ||
+		got.RequireDomain != 6 || got.RequireInata != 12 {
 		t.Fatalf("spell 20 não persistiu: %+v", got)
 	}
 }
@@ -715,6 +720,7 @@ func TestCastSpell(t *testing.T) {
 	// NPC 5: passivo, HP alto (não morre num golpe), no tile acima do player (5,4)
 	_ = store.SaveNpc(5, &NpcDef{Num: 5, Name: "Boneco", Sprite: 17, HP: 100, Behaviour: NpcFriendly, SpawnSecs: 60})
 	m := BlankMap()
+	m.Moral = 0 // zona perigosa: técnicas liberadas p/ o teste de cast
 	m.Tiles[5][4].Type = AttrNpcSpawn
 	m.Tiles[5][4].Data1 = 5
 	_ = store.SaveMap(1, m)
@@ -822,7 +828,7 @@ func TestAnimEditor(t *testing.T) {
 	}
 
 	nd := &AnimationDef{Num: 30, Name: "Rasengan FX", Sound: "ras.wav",
-		Sprite: [2]int32{120, 121}, Frames: [2]int32{6, 3}, LoopCount: [2]int32{1, 2}, LoopTime: [2]int32{60, 80}}
+		Scale: 75, Sprite: [2]int32{120, 121}, Frames: [2]int32{6, 3}, LoopCount: [2]int32{1, 2}, LoopTime: [2]int32{60, 80}}
 	save := NewBuffer()
 	save.WriteInt32(C_SAVE_ANIM)
 	writeAnimationDef(save, nd)
@@ -831,7 +837,7 @@ func TestAnimEditor(t *testing.T) {
 	defs = readCatalog()
 	got := defs[30]
 	if got == nil || got.Name != "Rasengan FX" || got.Sprite[0] != 120 || got.Sprite[1] != 121 ||
-		got.Frames[0] != 6 || got.LoopTime[1] != 80 {
+		got.Frames[0] != 6 || got.LoopTime[1] != 80 || got.Scale != 75 {
 		t.Fatalf("animação 30 não persistiu: %+v", got)
 	}
 }

@@ -9,6 +9,7 @@ func testNpc(slot int, def *NpcDef, x, y int32) *MapNpc {
 func TestLineProjectileShapeLaunchesSideBySide(t *testing.T) {
 	store := NewMemStore()
 	g := NewGame(NewWorld(store), store)
+	g.world.GetMap(1).Moral = 0 // combate roda em zona perigosa (default agora é seguro)
 	p := g.mkPlayer(t, 1, 5, 5, DirDown)
 	p.mp = 100
 	p.spells = []int32{80}
@@ -34,9 +35,71 @@ func TestLineProjectileShapeLaunchesSideBySide(t *testing.T) {
 	}
 }
 
+func TestAzulRecastTeleportsToActiveProjectile(t *testing.T) {
+	store := NewMemStore()
+	g := NewGame(NewWorld(store), store)
+	g.world.GetMap(1).Moral = 0 // combate roda em zona perigosa (default agora é seguro)
+	p := g.mkPlayer(t, 1, 5, 5, DirDown)
+	p.mp = 100
+	p.spells = []int32{82}
+	g.spellDefs[82] = &SpellDef{
+		Num: 82, Name: "Azul", Type: SpellTypeReta, RecastTele: 1,
+		Range: 5, Vital: 10, MPCost: 10, CDTime: 10000, ProjSpeed: 30,
+	}
+
+	g.castSpell(p.client, 0)
+	if got := len(g.projectiles[1]); got != 1 {
+		t.Fatalf("esperava 1 projétil do Azul, veio %d", got)
+	}
+	g.projectileTick(nowMs() + 30)
+	if pr := g.activeProjectile(p, 82); pr == nil || pr.x != 5 || pr.y != 6 {
+		t.Fatalf("projétil não avançou para o tile esperado: %+v", pr)
+	}
+
+	g.castSpell(p.client, 0) // recast antes do cooldown acabar
+	if p.x != 5 || p.y != 6 {
+		t.Fatalf("recast do Azul deveria teleportar para o projétil, pos=%d,%d", p.x, p.y)
+	}
+	if got := len(g.projectiles[1]); got != 0 {
+		t.Fatalf("projétil deveria sumir após o recast, restaram %d", got)
+	}
+	if p.mp != 90 {
+		t.Fatalf("recast não deveria gastar MP de novo, mp=%d", p.mp)
+	}
+}
+
+// O cast de teste (dev usando spell não aprendida via hotbar) também deve
+// respeitar o recast-teleporte — era por onde o bug "só solta a reta" passava.
+func TestRecastTeleportWorksInDevTestMode(t *testing.T) {
+	store := NewMemStore()
+	g := NewGame(NewWorld(store), store)
+	g.world.GetMap(1).Moral = 0 // combate roda em zona perigosa (default agora é seguro)
+	p := g.mkPlayer(t, 1, 5, 5, DirDown)
+	p.mp = 100 // testMode agora COBRA o custo (só pula level/aprendizado)
+	g.spellDefs[83] = &SpellDef{
+		Num: 83, Name: "Azul", Type: SpellTypeReta, RecastTele: 1,
+		Range: 5, Vital: 10, MPCost: 10, CDTime: 5000, ProjSpeed: 30,
+	}
+
+	g.castSpellNum(p, 83, true) // testMode: pula level/aprendizado
+	if got := len(g.projectiles[1]); got != 1 {
+		t.Fatalf("esperava 1 projétil no cast de teste, veio %d", got)
+	}
+	g.projectileTick(nowMs() + 30)
+
+	g.castSpellNum(p, 83, true) // recast em testMode deve teleportar, não relançar
+	if p.x != 5 || p.y != 6 {
+		t.Fatalf("recast em testMode deveria teleportar para o projétil, pos=%d,%d", p.x, p.y)
+	}
+	if got := len(g.projectiles[1]); got != 0 {
+		t.Fatalf("recast em testMode não deveria lançar outro projétil, restaram %d", got)
+	}
+}
+
 func TestConeAreaShapeHitsGeometricTiles(t *testing.T) {
 	store := NewMemStore()
 	g := NewGame(NewWorld(store), store)
+	g.world.GetMap(1).Moral = 0 // combate roda em zona perigosa (default agora é seguro)
 	p := g.mkPlayer(t, 1, 5, 5, DirDown)
 	p.mp = 100
 	p.spells = []int32{81}

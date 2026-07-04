@@ -105,9 +105,18 @@ const (
 	cOrg
 	cReqClasses
 	cSaveClass
+	cReqClans
+	cSaveClan
 	cDuel
 	cReqDojutsus
 	cSaveDojutsu
+	cReqWeathers
+	cSaveWeather
+	cTarget
+	cReqPassives
+	cSavePassive
+	cAllocPassive
+	cResetPassives
 )
 
 type command struct {
@@ -117,7 +126,7 @@ type command struct {
 	mapNum       int32
 	name         string
 	sprite       int32
-	mapData      *Map
+	raw          []byte
 	npcDef       *NpcDef
 	itemDef      *ItemDef
 	spellDef     *SpellDef
@@ -125,7 +134,10 @@ type command struct {
 	shopDef      *ShopDef
 	questDef     *QuestDef
 	classDef     *ClassDef
+	clanDef      *ClanDef
 	dojutsuDef   *DojutsuDef
+	weatherDef   *WeatherDef
+	passiveDef   *PassiveDef
 	transformDef *TransformDef
 	summonDef    *SummonDef
 	resourceDef  *ResourceDef
@@ -139,6 +151,7 @@ type command struct {
 	sex          byte
 	class        int32
 	vila         byte
+	look         *CharLook // aparência em camadas (criação de personagem)
 	eqSlot       byte          // slot de equipamento (0-3) / canal de chat
 	admAction    byte          // ação de C_ADMIN
 	message      string        // texto do chat
@@ -161,16 +174,21 @@ type Game struct {
 	npcDefs             map[int32]*NpcDef        // catálogo de NPCs (do DB)
 	itemDefs            map[int32]*ItemDef       // catálogo de itens (do DB)
 	spellDefs           map[int32]*SpellDef      // catálogo de spells (do DB)
+	mapDmgReduce        map[int32]int32          // índice: mapa de domínio → % de redução (evita varrer o catálogo a cada dano)
+	comboIndex          map[int32][]*SpellDef    // índice: spellNum → combos que a incluem (evita varrer o catálogo a cada acerto)
 	animDefs            map[int32]*AnimationDef  // catálogo de animações (do DB)
 	shopDefs            map[int32]*ShopDef       // catálogo de lojas (do DB)
 	questDefs           map[int32]*QuestDef      // catálogo de quests (do DB)
 	classDefs           map[int32]*ClassDef      // catálogo de classes jogáveis (do DB)
+	clanDefs            map[int32]*ClanDef       // catálogo de clãs (spawn/atributos/técnicas; substitui vila)
 	transformDefs       map[int32]*TransformDef  // catálogo de transformações
 	summonDefs          map[int32]*SummonDef     // catálogo de invocações
 	spriteDefs          map[int32]*SpriteDef     // defs visuais de sprite (grade/escala; do DB)
 	resourceDefs        map[int32]*ResourceDef   // catálogo de recursos coletáveis
 	craftDefs           map[int32]*CraftDef      // catálogo de receitas de craft
 	dojutsuDefs         map[int32]*DojutsuDef    // catálogo de dojutsus (em memória)
+	weatherDefs         map[int32]*WeatherDef    // catálogo de climas customizados (editor de Clima)
+	passiveDefs         map[int32]*PassiveDef    // árvore de passivas
 	mapNpcs             map[int32][]*MapNpc      // NPCs vivos por mapa
 	mapResources        map[int32][]*MapResource // recursos vivos por mapa
 	resBlocked          map[int32]map[int64]bool // overlay de colisão dos recursos (por mapa)
@@ -180,11 +198,14 @@ type Game struct {
 	mapItems            map[int32][]*MapItem     // itens no chão por mapa
 	mapItemSeq          map[int32]int32          // contador de slot id por mapa
 	projectiles         map[int32][]*Projectile  // projéteis em voo por mapa (SpellTypeReta)
+	dashTrails          map[int32][]*dashTrailTile // rastros de dash armados por mapa ("dano ao passar")
 	projSeq             int32                    // contador de id de projétil
 	effects             []*StatusEffect          // DoT/HoT ativos (dano/cura ao longo do tempo)
+	clashDuels          []*ClashDuel             // embates de domínio em andamento (desempate por EA)
 	lastNpcMs           int64
 	lastRegenMs         int64
 	lastPartyMs         int64
+	lastAutosaveMs      int64
 	highIndex           int             // maior slot de jogador em uso (otimiza loops/broadcast)
 	summonSeq           int32           // contador de slot p/ pets invocados (10000+)
 	guestAccess         byte            // access level dado a convidados (env MUGETSU_GUEST_ACCESS)
@@ -211,6 +232,7 @@ func NewGame(world *World, store Store) *Game {
 		mapItems:            make(map[int32][]*MapItem),
 		mapItemSeq:          make(map[int32]int32),
 		projectiles:         make(map[int32][]*Projectile),
+		dashTrails:          make(map[int32][]*dashTrailTile),
 		mapResources:        make(map[int32][]*MapResource),
 		resBlocked:          make(map[int32]map[int64]bool),
 		resourceSpawnedMaps: make(map[int32]bool),
@@ -255,7 +277,7 @@ func NewGame(world *World, store Store) *Game {
 	} else {
 		logf("%d definições de item carregadas", len(g.itemDefs))
 	}
-	// catálogo de spells: merge não-destrutivo (garante os jutsus base)
+	// catálogo de spells: merge não-destrutivo (garante as técnicas base)
 	g.spellDefs, _ = store.LoadAllSpells()
 	if g.spellDefs == nil {
 		g.spellDefs = make(map[int32]*SpellDef)
@@ -268,6 +290,7 @@ func NewGame(world *World, store Store) *Game {
 			spSeeded++
 		}
 	}
+	g.rebuildSpellIndexes() // índices de combate (dmgReduce por mapa, combos)
 	if spSeeded > 0 {
 		logf("spells base adicionadas (%d); total %d", spSeeded, len(g.spellDefs))
 	} else {
@@ -341,6 +364,20 @@ func NewGame(world *World, store Store) *Game {
 		}
 	}
 	logf("%d definições de classe (%d novas)", len(g.classDefs), cSeeded)
+	// catálogo de clãs (merge não-destrutivo; substitui o conceito de vila)
+	g.clanDefs, _ = store.LoadAllClans()
+	if g.clanDefs == nil {
+		g.clanDefs = make(map[int32]*ClanDef)
+	}
+	clSeeded := 0
+	for num, d := range defaultClanDefs() {
+		if g.clanDefs[num] == nil {
+			g.clanDefs[num] = d
+			_ = store.SaveClan(num, d)
+			clSeeded++
+		}
+	}
+	logf("%d definicoes de cla (%d novas)", len(g.clanDefs), clSeeded)
 	// catálogo de transformações (merge não-destrutivo)
 	g.transformDefs, _ = store.LoadAllTransforms()
 	if g.transformDefs == nil {
@@ -389,6 +426,12 @@ func NewGame(world *World, store Store) *Game {
 		}
 	}
 	logf("%d definições de craft carregadas", len(g.craftDefs))
+	// catálogo de climas customizados (editor de Clima)
+	g.weatherDefs, _ = store.LoadAllWeathers()
+	if g.weatherDefs == nil {
+		g.weatherDefs = make(map[int32]*WeatherDef)
+	}
+	logf("%d climas customizados carregados", len(g.weatherDefs))
 	// catálogo de dojutsus (DB + merge não-destrutivo dos defaults)
 	g.dojutsuDefs, _ = store.LoadAllDojutsus()
 	if g.dojutsuDefs == nil {
@@ -398,6 +441,17 @@ func NewGame(world *World, store Store) *Game {
 		if g.dojutsuDefs[num] == nil {
 			g.dojutsuDefs[num] = d
 			_ = store.SaveDojutsu(num, d)
+		}
+	}
+	// árvore de passivas (EA/HP/cooldown), editável e expansível
+	g.passiveDefs, _ = store.LoadAllPassives()
+	if g.passiveDefs == nil {
+		g.passiveDefs = make(map[int32]*PassiveDef)
+	}
+	for num, d := range defaultPassiveDefs() {
+		if g.passiveDefs[num] == nil {
+			g.passiveDefs[num] = d
+			_ = store.SavePassive(num, d)
 		}
 	}
 	// defs visuais de sprite (grade/escala): só o que o usuário definiu; o resto
@@ -455,7 +509,9 @@ func (g *Game) handle(c command) {
 		}
 	case cSaveMap:
 		if g.requireAccess(c.c, AccessMapper) {
-			g.saveMap(c.c, c.mapNum, c.mapData)
+			b := FromBytes(c.raw)
+			num, m := ReadMap(b)
+			g.saveMap(c.c, num, m)
 		}
 	case cLeave:
 		g.leave(c.c)
@@ -464,7 +520,7 @@ func (g *Game) handle(c command) {
 	case cLogin:
 		g.login(c.c, c.login, c.pass)
 	case cAddChar:
-		g.addChar(c.c, c.name, c.sex, c.class, c.sprite, c.vila)
+		g.addChar(c.c, c.name, c.sex, c.class, c.sprite, c.vila, c.look)
 	case cUseChar:
 		g.useChar(c.c)
 	case cLoginResult:
@@ -639,6 +695,13 @@ func (g *Game) handle(c command) {
 			g.saveClass(c.classDef)
 			g.broadcast(g.classDefsPacket()) // todos veem o catálogo novo
 		}
+	case cReqClans:
+		c.c.send(g.clanDefsPacket())
+	case cSaveClan:
+		if g.requireAccess(c.c, AccessDeveloper) {
+			g.saveClan(c.clanDef)
+			g.broadcast(g.clanDefsPacket()) // todos veem o catálogo novo
+		}
 	case cDuel:
 		switch c.eqSlot {
 		case DuelChallenge:
@@ -655,6 +718,31 @@ func (g *Game) handle(c command) {
 			g.saveDojutsu(c.dojutsuDef)
 			g.broadcast(g.dojutsuDefsPacket())
 		}
+	case cReqWeathers:
+		c.c.send(g.weatherDefsPacket())
+	case cSaveWeather:
+		if g.requireAccess(c.c, AccessDeveloper) {
+			g.saveWeather(c.weatherDef)
+			g.broadcast(g.weatherDefsPacket()) // todos veem o clima novo na hora
+		}
+	case cTarget:
+		if p := g.byClient[c.c]; p != nil {
+			p.targetIdx = int(c.invSlot) // validado no USO (targetOf)
+		}
+	case cReqPassives:
+		c.c.send(g.passiveDefsPacket())
+		if p := g.byClient[c.c]; p != nil {
+			p.send(g.passivesPacket(p))
+		}
+	case cSavePassive:
+		if g.requireAccess(c.c, AccessDeveloper) {
+			g.savePassive(c.passiveDef)
+			g.broadcast(g.passiveDefsPacket())
+		}
+	case cAllocPassive:
+		g.allocPassive(c.c, c.invSlot, c.amount)
+	case cResetPassives:
+		g.resetPassives(c.c)
 	}
 }
 
@@ -757,11 +845,35 @@ func (g *Game) loginResult(c *Client, acc *Account, ok bool, login string) {
 		g.enterGameFromChar(c, acc)
 	} else {
 		c.send(g.newCharPacket())
+		c.send(g.clanDefsPacket()) // tela de criação escolhe o clã pelo catálogo
 	}
 	logf("login: %s", acc.Login)
 }
 
-func (g *Game) addChar(c *Client, name string, sex byte, class, sprite int32, vila byte) {
+// sanitizeLook valida a aparência vinda do cliente: nomes de arquivo simples
+// (sem separador de caminho, tamanho limitado) e tom dentro da paleta. Retorna
+// nil se a base for inválida (o personagem cai no modo sprite numérico).
+func sanitizeLook(l *CharLook) *CharLook {
+	if l == nil {
+		return nil
+	}
+	clean := func(s string) string {
+		if len(s) > 40 || strings.ContainsAny(s, "/\\") || strings.Contains(s, "..") {
+			return ""
+		}
+		return s
+	}
+	l.Base, l.Hair, l.Eyes, l.Clothes = clean(l.Base), clean(l.Hair), clean(l.Eyes), clean(l.Clothes)
+	if l.Base == "" {
+		return nil
+	}
+	if l.Tone < 0 || l.Tone > 15 {
+		l.Tone = 0
+	}
+	return l
+}
+
+func (g *Game) addChar(c *Client, name string, sex byte, class, sprite int32, vila byte, look *CharLook) {
 	acc := g.sessions[c]
 	if acc == nil || acc.Char != nil {
 		return
@@ -780,15 +892,24 @@ func (g *Game) addChar(c *Client, name string, sex byte, class, sprite int32, vi
 		class = g.firstValidClass()
 		def = g.classDefs[class]
 	}
-	sm, sx, sy := vilaSpawn(vila) // nasce na sua vila
+	sm, sx, sy := g.clanSpawn(vila) // nasce no ponto do clã (vila = id do clã)
 	acc.Char = &Character{
 		Name: name, Sex: sex, Class: class, Vila: vila,
 		Level: 1, Map: sm, X: sx, Y: sy, Dir: DirDown,
 	}
-	if def != nil { // aplica stats/sprite/itens/jutsus da classe
+	if def != nil { // aplica stats/sprite/itens/técnicas da classe
 		g.applyClass(acc.Char, def, sex, sprite)
 	} else {
 		acc.Char.Sprite = sprite
+	}
+	// clã: soma bônus de atributos, concede técnicas de clã e fixa o spawn
+	g.applyClan(acc.Char, vila)
+	// aparência em camadas: a classe entra SÓ com magias/atributos/itens — a
+	// sprite da classe é descartada e o visual vem das camadas (base+tom+etc).
+	if l := sanitizeLook(look); l != nil {
+		acc.Char.Sprite = 1 // numérico neutro; l.Sprite marca o "não transformado"
+		l.Sprite = 1
+		acc.Char.Look = l
 	}
 	g.charNames[strings.ToLower(name)] = true
 	g.saveAccountAsync(acc)
@@ -889,12 +1010,19 @@ func (g *Game) join(c *Client, name string, sprite int32) {
 	if sprite <= 0 {
 		sprite = 1
 	}
-	g.enterGame(c, nil, name, sprite, StartMap, StartX, StartY, DirDown)
+	g.enterGame(c, nil, name, sprite, StartMap, StartX, StartY, DirDown, nil)
 }
 
 func (g *Game) enterGameFromChar(c *Client, acc *Account) {
 	ch := acc.Char
-	if g.enterGame(c, acc, ch.Name, ch.Sprite, ch.Map, ch.X, ch.Y, ch.Dir) {
+	// volta na última posição salva, EXCETO se o último mapa era zona perigosa
+	// (Moral 0): nesse caso nasce no ponto do clã (evita reaparecer em pleno PvP).
+	mapNum, x, y, dir := ch.Map, ch.X, ch.Y, ch.Dir
+	if m := g.world.GetMap(mapNum); m == nil || m.Moral == 0 {
+		mapNum, x, y = g.clanSpawn(ch.Vila)
+		dir = DirDown
+	}
+	if g.enterGame(c, acc, ch.Name, ch.Sprite, mapNum, x, y, dir, ch.Look) {
 		g.onlineLogins[strings.ToLower(acc.Login)] = true
 	}
 }
@@ -935,26 +1063,51 @@ func (g *Game) allocSlot() int {
 
 // enterGame cria o Player no mundo e sincroniza interesse (guest ou de conta).
 // Retorna false se não houver slot livre (servidor cheio).
-func (g *Game) enterGame(c *Client, acc *Account, name string, sprite, mapNum, x, y int32, dir byte) bool {
+func (g *Game) enterGame(c *Client, acc *Account, name string, sprite, mapNum, x, y int32, dir byte, look *CharLook) bool {
 	idx := g.allocSlot()
 	if idx == 0 {
 		c.send(alertPacket("Servidor cheio. Tente novamente mais tarde."))
 		return false
 	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = "Player"
+	}
+	if sprite < 1 {
+		sprite = 1
+	}
 	if mapNum < 1 || mapNum > MaxMaps {
 		mapNum = StartMap
 	}
+	if !validDir(dir) {
+		dir = DirDown
+	}
+	m := g.world.GetMap(mapNum)
+	if x < 0 || x > int32(m.MaxX) {
+		x = StartX
+		if x > int32(m.MaxX) {
+			x = int32(m.MaxX)
+		}
+	}
+	if y < 0 || y > int32(m.MaxY) {
+		y = StartY
+		if y > int32(m.MaxY) {
+			y = int32(m.MaxY)
+		}
+	}
 	p := &Player{index: idx, client: c, account: acc,
-		name: name, sprite: sprite, mapNum: mapNum, x: x, y: y, dir: dir,
+		name: name, sprite: sprite, look: look, mapNum: mapNum, x: x, y: y, dir: dir,
 		_game: g, _account: acc}
 	g.initVitals(p, acc)
 	g.initStats(p, acc)
 	g.initInventory(p, acc)
 	g.initSpells(p, acc)
-	g.initHotbar(p, acc) // 12 slots de itens/jutsus
+	g.unlockClassSpells(p, false)
+	g.initHotbar(p, acc) // 12 slots de itens/técnicas
 	g.initNip(p, acc)    // identidade NIP: vila, rank, elementos, acesso, PvP, VIP
 	g.initQuests(p, acc) // progresso de missões
-	g.recalcVitals(p)    // HP/MP finais baseados nos stats
+	g.initPassives(p, acc)
+	g.recalcVitals(p) // HP/MP finais baseados nos stats
 	g.players[idx] = p
 	if idx > g.highIndex {
 		g.highIndex = idx
@@ -972,7 +1125,7 @@ func (g *Game) enterGame(c *Client, acc *Account, name string, sprite, mapNum, x
 	p.send(g.itemDefsPacket()) // catálogo de itens (nomes/ícones p/ inventário e loja)
 	p.send(inventoryPacket(p))
 	p.send(g.spellsPacket(p))       // spells aprendidas (livro)
-	p.send(hotbarPacket(p))         // hotbar (12 slots de itens/jutsus)
+	p.send(hotbarPacket(p))         // hotbar (12 slots de itens/técnicas)
 	p.send(g.animDefsPacket())      // catálogo de animações (preview/playback)
 	p.send(g.spriteDefsPacket())    // defs visuais de sprite (grade/escala)
 	g.sendCharInfo(p)               // ficha NIP (vila/rank/elementos/acesso/PvP/VIP)
@@ -983,6 +1136,10 @@ func (g *Game) enterGame(c *Client, acc *Account, name string, sprite, mapNum, x
 	p.send(g.resourceDefsPacket())  // catálogo de recursos (gráficos p/ render)
 	p.send(g.craftDefsPacket())     // catálogo de receitas de craft
 	p.send(g.dojutsuDefsPacket())   // catálogo de dojutsus (painel Especiais)
+	p.send(g.weatherDefsPacket())   // catálogo de climas customizados
+	p.send(g.clanDefsPacket())      // catálogo de clãs (nomes p/ ficha/ranking + editor)
+	p.send(g.passiveDefsPacket())   // catálogo de passivas
+	p.send(g.passivesPacket(p))     // pontos/alocações da árvore
 	p.send(g.friendsPacket(p))      // lista de amigos com status online
 	// NPC/Spell são pedidos pelo cliente ao entrar (C_REQUEST_NPCS/SPELLS) p/
 	// popular os catálogos globais (NpcDB/SpellDB) usados nos seletores por nome.
@@ -1031,14 +1188,32 @@ func (g *Game) applyDebugHooks(p *Player) {
 	}
 }
 
+// walkStepMs: tempo base de 1 passo no cliente (WALK_SPEED 160px/s ÷ 32px).
+// Usado só para aplicar a desaceleração da aura Mugen no lado do servidor.
+const walkStepMs = 200
+
 func (g *Game) move(c *Client, dir byte) {
 	p := g.byClient[c]
 	if p == nil {
 		return
 	}
+	if !validDir(dir) {
+		p.send(playerXY(p))
+		return
+	}
 	if p.isStunned() { // atordoado: trava no lugar e corrige o cliente
 		p.send(playerXY(p))
 		return
+	}
+	// aura Mugen: desacelerado, o passo tem intervalo mínimo maior (o cliente é
+	// avisado via S_SLOWED e anda devagar; isto é a garantia do lado do servidor)
+	now := nowMs()
+	if pct := g.updateSlowState(p); pct > 0 {
+		min := int64(walkStepMs*(100+pct)/100) * 9 / 10 // 10% de folga p/ jitter
+		if now-p.lastStepMs < min {
+			p.send(playerXY(p))
+			return
+		}
 	}
 	if p.inShop > 0 { // andar fecha a loja
 		p.inShop = 0
@@ -1106,10 +1281,16 @@ func (g *Game) move(c *Client, dir byte) {
 		}
 	}
 	p.x, p.y = int32(nx), int32(ny)
+	p.lastStepMs = now // cadência do passo (base da desaceleração do Mugen)
 
 	// efeitos do tile pisado (Warp/Door/Heal/Trap/Slide). Se mudou de posição/
 	// mapa (warp/door/slide/morte), ele já tratou o broadcast.
 	if g.onStepTile(p, 0) {
+		return
+	}
+	// rastro de dash armado ("dano ao passar"): detona no pisão; morte/warp
+	// interrompe o fluxo normal (o kill já cuidou do broadcast)
+	if g.checkDashTrail(p) {
 		return
 	}
 	// movimento normal: os outros do mapa animam (invisível não anuncia)
@@ -1123,6 +1304,9 @@ func (g *Game) move(c *Client, dir byte) {
 func (g *Game) face(c *Client, dir byte) {
 	p := g.byClient[c]
 	if p == nil {
+		return
+	}
+	if !validDir(dir) {
 		return
 	}
 	if p.isStunned() { // atordoado: nem vira
@@ -1155,6 +1339,9 @@ func (g *Game) warp(p *Player, newMap int32, x, y int) {
 		y = int(nm.MaxY)
 	}
 	p.mapNum, p.x, p.y = newMap, int32(x), int32(y)
+	if p.domainRecastLockMap != 0 && p.domainRecastLockMap != newMap {
+		p.domainRecastLockMap = 0
+	}
 	g.addToMap(p, newMap)
 
 	p.send(mapDataPacket(newMap, nm))
@@ -1188,6 +1375,14 @@ func (g *Game) warp(p *Player, newMap int32, x, y int) {
 				g.toMap(newMap, domainStartPacket(p, def, rem), nil)
 			}
 		}
+	}
+	// overlay de colisão de domínios: quem entra no mapa precisa do estado atual
+	// (com os previews das arenas); se um DONO de domínio trocou de mapa, os
+	// dois mapas mudaram de estado
+	g.sendDomainClashState(p, newMap)
+	if p.domain != nil && old != newMap {
+		g.refreshDomainClash(old)
+		g.refreshDomainClash(newMap)
 	}
 	g.questOnMap(p, newMap) // tarefas "chegar ao mapa"
 }
@@ -1233,6 +1428,11 @@ func (g *Game) saveMap(c *Client, num int32, m *Map) {
 	g.mapItems[num] = nil
 	g.spawnMapItems(num)
 	g.toMap(num, g.mapItemsPacket(num), nil)
+	// invalida o cache de preview desta arena (tela dividida) em todos os
+	// players — senão quem já recebeu vê a versão antiga até relogar
+	for _, pl := range g.players {
+		delete(pl.sentPreviews, num)
+	}
 }
 
 func (g *Game) leave(c *Client) {
@@ -1250,6 +1450,21 @@ func (g *Game) leave(c *Client) {
 	g.removePet(p)               // dispensa a invocação ativa
 	g.removePlayerProjectiles(p) // encerra projéteis em voo do player
 	g.removePlayerEffects(p)     // encerra DoT/HoT do/no player
+	// encerra o PRÓPRIO domínio (devolve o oponente teleportado, limpa escudos
+	// pareados/embate e o overlay de colisão — senão a arena fica presa p/ todos)
+	g.endDomain(p)
+	// se p era o TELEPORTADO de um domínio alheio, restaura a posição de origem
+	// ANTES de salvar (senão o personagem grava a posição dentro da arena) e
+	// desvincula o alvo (o índice pode ser reutilizado por outro login)
+	for _, o := range g.players {
+		if d := o.domain; d != nil && d.teleported && d.targetIdx == p.index {
+			p.mapNum, p.x, p.y = d.tgtMap, d.tgtX, d.tgtY
+			d.targetIdx = 0
+		}
+		if o.targetIdx == p.index {
+			o.targetIdx = 0 // alvo explícito: o slot pode ser reutilizado por outro login
+		}
+	}
 	if p.tradeWith != nil {
 		g.endTrade(p) // cancela troca em andamento (devolve itens)
 	}
@@ -1288,19 +1503,26 @@ func (p *Player) writeToChar() bool {
 	ch := p.account.Char
 	ch.Map, ch.X, ch.Y, ch.Dir = p.mapNum, p.x, p.y, p.dir
 	// transformação não persiste: salva o sprite ORIGINAL, nunca o da forma
-	// transformada (senão a forma "gruda" como base no próximo login).
-	if p.transform != 0 && p.baseSprite > 0 {
+	// transformada (senão a forma "gruda" como base no próximo login). Vale para
+	// o catálogo (p.transform) e para transformações por spell (buff com sprite).
+	if (p.transform != 0 || p.hasSpriteBuff()) && p.baseSprite > 0 {
 		ch.Sprite = p.baseSprite
 	} else {
 		ch.Sprite = p.sprite
 	}
 	ch.Level, ch.Exp, ch.HP, ch.MP = p.level, p.exp, p.hp, p.mp
+	ch.Ear = p.ear
 	ch.Inventory = p.inv
 	ch.Stats = p.stats
 	ch.Points = p.points
+	ch.HpPoints, ch.EaPoints = p.hpPoints, p.eaPoints
+	ch.EarPoints = p.earPoints
+	ch.RefinePts = p.refinePoints
 	ch.Equipment = p.equip
 	ch.Spells = p.spells
 	ch.Hotbar = p.hotbar
+	ch.PassivePoints = p.passivePoints
+	ch.Passives = append(ch.Passives[:0], p.passives...)
 	// identidade NIP
 	ch.Access, ch.Rank, ch.Vila = p.access, p.rank, p.vila
 	ch.Org, ch.OrgAccess = p.org, p.orgAccess
@@ -1362,6 +1584,19 @@ func playerDataPacket(p *Player) []byte {
 	b.WriteInt32(p.x)
 	b.WriteInt32(p.y)
 	b.WriteByte(p.dir)
+	// aparência em camadas NO FIM do wire (compat): o cliente compõe as camadas
+	// quando o sprite atual == look.Sprite (transformações vencem sozinhas)
+	if p.look != nil {
+		b.WriteByte(1)
+		b.WriteInt32(p.look.Sprite)
+		b.WriteString(p.look.Base)
+		b.WriteInt32(p.look.Tone)
+		b.WriteString(p.look.Hair)
+		b.WriteString(p.look.Eyes)
+		b.WriteString(p.look.Clothes)
+	} else {
+		b.WriteByte(0)
+	}
 	return frame(b)
 }
 

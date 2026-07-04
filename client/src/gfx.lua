@@ -80,6 +80,11 @@ function Gfx.exists(pathOrStem)
     return Gfx.resolve(pathOrStem) ~= nil
 end
 
+function Gfx.invalidate(pathOrStem)
+    local path = Gfx.resolve(pathOrStem) or pathOrStem
+    if path then Gfx.cache[path] = nil end
+end
+
 -- Carrega uma imagem (qualquer formato de Gfx.extensions: .png, .bmp, .jpg...).
 -- opts.colorKey:
 --   nil/"auto" = PNG/TGA com transparência usam o alpha do arquivo; demais (BMP,

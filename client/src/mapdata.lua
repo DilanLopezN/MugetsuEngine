@@ -8,6 +8,9 @@ MapData.__index = MapData
 MapData.LAYER_COUNT = 6
 MapData.LAYER_NAMES = { "Ground", "Autotile", "Mask", "Mask2", "Fringe", "Fringe2" }
 MapData.MAX_MAP_NPCS = 30
+MapData.MAX_TILE_ANIM_FRAMES = 64
+MapData.MIN_TILE_SCALE = 10
+MapData.MAX_TILE_SCALE = 500
 
 -- Tipos de atributo de tile (modConstants.bas)
 MapData.ATTR = {
@@ -26,15 +29,22 @@ MapData.ATTR_NAMES = {
 local function newTile()
     local t = { layer = {}, type = 0, data1 = 0, data2 = 0, data3 = 0, dirBlock = 0, animation = 0 }
     for l = 1, MapData.LAYER_COUNT do
-        t.layer[l] = { x = 0, y = 0, tileset = 0 }
+        t.layer[l] = { x = 0, y = 0, tileset = 0, fw = 0, fh = 0, animMs = 0, animFrames = {}, scale = 100 }
     end
     return t
+end
+
+local function clampScale(scale)
+    scale = tonumber(scale) or 100
+    if scale <= 0 then return 100 end
+    return math.max(MapData.MIN_TILE_SCALE, math.min(MapData.MAX_TILE_SCALE, math.floor(scale)))
 end
 
 function MapData.blank(maxX, maxY)
     local m = setmetatable({}, MapData)
     m.name = "Untitled"
     m.music = ""
+    m.background = "" -- PNG de fundo (assets/backgrounds), atrás dos tiles
     m.weather = 0
     m.revision = 0
     m.moral = 0
@@ -102,6 +112,24 @@ function MapData.read(b)
                 t.layer[l].x = b:readInt32()
                 t.layer[l].y = b:readInt32()
                 t.layer[l].tileset = b:readInt32()
+                t.layer[l].fw = b:readInt32()
+                t.layer[l].fh = b:readInt32()
+                t.layer[l].animMs = b:readInt32()
+                t.layer[l].animFrames = {}
+                local n = b:readInt32()
+                for i = 1, n do
+                    local fr = {
+                        tileset = b:readInt32(),
+                        x = b:readInt32(),
+                        y = b:readInt32(),
+                        fw = b:readInt32(),
+                        fh = b:readInt32(),
+                    }
+                    if i <= MapData.MAX_TILE_ANIM_FRAMES then
+                        t.layer[l].animFrames[i] = fr
+                    end
+                end
+                t.layer[l].scale = clampScale(b:readInt32())
             end
             t.type = b:readByte()
             t.data1 = b:readInt32()
@@ -116,6 +144,7 @@ function MapData.read(b)
     for i = 1, MapData.MAX_MAP_NPCS do
         m.npc[i] = b:readInt32()
     end
+    m.background = b:readString()
     return num, m
 end
 
@@ -143,6 +172,21 @@ function MapData.write(b, num, m)
                 b:writeInt32(t.layer[l].x)
                 b:writeInt32(t.layer[l].y)
                 b:writeInt32(t.layer[l].tileset)
+                b:writeInt32(t.layer[l].fw or 0)
+                b:writeInt32(t.layer[l].fh or 0)
+                b:writeInt32(t.layer[l].animMs or 0)
+                local frames = t.layer[l].animFrames or {}
+                local n = math.min(#frames, MapData.MAX_TILE_ANIM_FRAMES)
+                b:writeInt32(n)
+                for i = 1, n do
+                    local fr = frames[i] or {}
+                    b:writeInt32(fr.tileset or 0)
+                    b:writeInt32(fr.x or 0)
+                    b:writeInt32(fr.y or 0)
+                    b:writeInt32(fr.fw or 0)
+                    b:writeInt32(fr.fh or 0)
+                end
+                b:writeInt32(clampScale(t.layer[l].scale))
             end
             b:writeByte(t.type)
             b:writeInt32(t.data1)
@@ -155,6 +199,7 @@ function MapData.write(b, num, m)
     for i = 1, MapData.MAX_MAP_NPCS do
         b:writeInt32(m.npc[i] or 0)
     end
+    b:writeString(m.background or "")
 end
 
 return MapData

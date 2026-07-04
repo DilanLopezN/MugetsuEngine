@@ -58,7 +58,7 @@ function Picker.openNpcs(onPick)
 end
 
 function Picker.openSpells(onPick)
-    Picker.openCatalog("Escolher jutsu", SpellDB.defs, onPick)
+    Picker.openCatalog("Escolher técnica inata", SpellDB.defs, onPick)
 end
 
 function Picker.openShops(onPick)
@@ -67,6 +67,21 @@ end
 
 function Picker.openResources(onPick)
     Picker.openCatalog("Escolher recurso", ResourceDB.defs, onPick)
+end
+
+-- seletor de SOM: lista os arquivos de assets/sound. onPick recebe o NOME do
+-- arquivo (com extensão), que é o que os editores guardam no campo "Som".
+function Picker.openSounds(onPick)
+    local entries = { { num = "", name = "(nenhum)", value = "" } }
+    local exts = { wav = true, ogg = true, mp3 = true }
+    for _, f in ipairs(love.filesystem.getDirectoryItems("assets/sound")) do
+        local ext = f:match("%.([%w]+)$")
+        if ext and exts[ext:lower()] then
+            entries[#entries + 1] = { num = "♪", name = f, value = f }
+        end
+    end
+    table.sort(entries, function(a, b) return a.name:lower() < b.name:lower() end)
+    Picker.open("Escolher som", entries, onPick)
 end
 
 function Picker.close() Picker.active = false; Picker.onPick = nil end
@@ -128,7 +143,7 @@ function Picker.mousepressed(mx, my, btn)
             if mx >= x + 12 and mx < x + w - 12 and my >= ry and my < ry + ROWH then
                 local cb = Picker.onPick
                 Picker.close()
-                if cb then cb(e.num) end
+                if cb then cb(e.value ~= nil and e.value or e.num) end
                 return true
             end
         end
@@ -159,7 +174,7 @@ function Picker.keypressed(key)
         local e = Picker.filtered[1 + Picker.scroll]
         local cb = Picker.onPick
         Picker.close()
-        if e and cb then cb(e.num) end
+        if e and cb then cb(e.value ~= nil and e.value or e.num) end
     end
     return true
 end

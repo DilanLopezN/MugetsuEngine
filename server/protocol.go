@@ -17,7 +17,7 @@ import (
 // ProtocolVersion = versão do contrato de rede. O cliente envia nos pacotes de
 // entrada (C_HELLO/C_LOGIN/C_NEW_ACCOUNT); o servidor recusa versões diferentes
 // (anti-cliente-falso/desatualizado, espelha CLIENT_MAJOR/MINOR/REVISION do NIP).
-const ProtocolVersion int32 = 5
+const ProtocolVersion int32 = 10
 
 // ---- IDs de pacote (vão crescer até cobrir todo o modEnumerations.bas) ----
 
@@ -31,7 +31,7 @@ const (
 	C_DIR                = 6  // muda de direção sem andar [byte dir]
 	C_NEW_ACCOUNT        = 7  // [string login][string senha][string senhaSecreta]
 	C_LOGIN              = 8  // [string login][string senha]
-	C_ADD_CHAR           = 9  // [string nome][byte sexo][int32 classe][int32 sprite][byte vila]
+	C_ADD_CHAR           = 9  // [string nome][byte sexo][int32 classe][int32 sprite][byte vila][byte temLook] + se 1: [string base][int32 tom][string cabelo][string olhos][string roupa]
 	C_USE_CHAR           = 10 // entra no jogo com o char existente
 	C_ATTACK             = 11 // ataca na direção que está virado
 	C_REQUEST_NPCS       = 12 // pede o catálogo de NPCs (abre editor)
@@ -102,6 +102,15 @@ const (
 	C_DUEL               = 77 // duelo [byte ação][int32 alvoIdx] (0=desafiar 1=aceitar 2=recusar)
 	C_REQUEST_DOJUTSUS   = 78 // pede o catálogo de dojutsus (abre editor)
 	C_SAVE_DOJUTSU       = 79 // salva uma definição de dojutsu
+	C_REQUEST_PASSIVES   = 80 // pede catálogo/estado da árvore de passivas
+	C_SAVE_PASSIVE       = 81 // salva uma definição de passiva
+	C_ALLOC_PASSIVE      = 82 // aloca ponto [int32 passiveNum][int32 spellNum]
+	C_RESET_PASSIVES     = 83 // limpa a árvore e reembolsa ranks gastos
+	C_REQUEST_WEATHERS   = 84 // pede o catálogo de climas customizados
+	C_SAVE_WEATHER       = 85 // salva uma definição de clima (editor)
+	C_TARGET             = 86 // alvo explícito [int32 idx] (>0 = player, <0 = NPC no slot -idx, 0 = limpar) — spells tipo Alvo
+	C_REQUEST_CLANS      = 87 // pede o catálogo de clãs (abre editor)
+	C_SAVE_CLAN          = 88 // salva uma definição de clã (editor)
 )
 
 // Ações de C_ADMIN (modGameEditors/admin do NIP). Gated por access level.
@@ -121,75 +130,87 @@ const (
 
 // Servidor -> Cliente
 const (
-	S_HELLO_OK        = 1  // [int32 seuIndex]
-	S_MAP_DATA        = 2  // [int32 mapNum][map binario]
-	S_MAP_SAVED       = 3  // [int32 mapNum]
-	S_ALERT           = 4  // [string msg]
-	S_PLAYER_DATA     = 5  // [int32 idx][string nome][int32 sprite][int32 map][int32 x][int32 y][byte dir]
-	S_PLAYER_MOVE     = 6  // [int32 idx][int32 x][int32 y][byte dir]
-	S_PLAYER_DIR      = 7  // [int32 idx][byte dir]
-	S_PLAYER_LEFT     = 8  // [int32 idx]
-	S_PLAYER_XY       = 9  // sua posição autoritativa [int32 x][int32 y][byte dir]
-	S_NEW_CHAR        = 10 // logou sem personagem -> criar [int32 nClasses][string nome]...
-	S_LOGIN_OK        = 11 // login aceito (aguarde entrada no jogo ou criação)
-	S_VITALS          = 12 // seus vitals [int32 hp][int32 maxHp][int32 mp][int32 maxMp][int32 level][int32 exp][int32 nextExp]
-	S_NPC_DATA        = 13 // lista de NPCs do mapa: [int32 n] + n*[slot,sprite,nome,x,y,dir,hp,maxHp]
-	S_NPC_MOVE        = 14 // [int32 slot][int32 x][int32 y][byte dir]
-	S_NPC_VITALS      = 15 // [int32 slot][int32 hp][int32 maxHp]
-	S_NPC_DEAD        = 16 // [int32 slot]
-	S_ATTACK          = 17 // alguém atacou [byte tipo(0=player,1=npc)][int32 idx]
-	S_PLAYER_VITALS   = 18 // hp de outro player (barra) [int32 idx][int32 hp][int32 maxHp]
-	S_ACTION_MSG      = 19 // dano flutuante [string txt][int32 x][int32 y][int32 cor]
-	S_NPC_DEFS        = 20 // catálogo de NPCs p/ o editor [int32 n] + n defs
-	S_ITEM_DEFS       = 21 // catálogo de itens p/ o editor [int32 n] + n defs
-	S_INVENTORY       = 22 // inventário completo [int32 n] + n*[int32 num][int32 value]
-	S_INV_SLOT        = 23 // update de 1 slot [int32 idx][int32 num][int32 value]
-	S_MAP_ITEMS       = 24 // itens no chão do mapa [int32 n] + n*[slot,num,value,x,y]
-	S_MAP_ITEM_SPAWN  = 25 // 1 item caiu/apareceu [slot,num,value,x,y]
-	S_MAP_ITEM_REMOVE = 26 // item sumiu do chão [int32 slot]
-	S_WORN_EQ         = 27 // teu equipamento [int32 armor][int32 weapon][int32 helmet][int32 shield]
-	S_MAP_WORN_EQ     = 28 // equipamento de outro player [int32 idx][int32 armor][int32 weapon][int32 helmet][int32 shield]
-	S_STATS           = 29 // teus stats [int32 str][int32 end][int32 int][int32 agi][int32 will][int32 points]
-	S_SPELL_DEFS      = 30 // catálogo de spells p/ o editor [int32 n] + n defs
-	S_SPELLS          = 31 // spells aprendidas [int32 n] + n*[num,nome,icon,mpCost,cdTime,type]
-	S_SPELL_CAST      = 32 // efeito de spell [casterIdx][spellNum][x][y][type][spellAnim][castAnim]
-	S_ANIM_DEFS       = 33 // catálogo de animações [int32 n] + n defs
-	S_SHOP_DEFS       = 34 // catálogo de lojas p/ o editor [int32 n] + n defs
-	S_OPEN_SHOP       = 35 // abre a loja [int32 num][string nome][int32 buyRate][int32 n] + n trades
-	S_CLOSE_SHOP      = 36 // fecha a loja
-	S_BANK            = 37 // conteúdo do banco [int32 n=99] + n*[int32 num][int32 value]
-	S_CLOSE_BANK      = 38 // fecha o banco
-	S_CHAT            = 39 // [byte canal][string nome][string msg]
-	S_PARTY           = 40 // grupo: [int32 n] + n*[idx,nome,hp,maxHp,level]
-	S_PARTY_INVITE    = 41 // convite recebido [int32 fromIdx][string fromName]
-	S_PARTY_CLEAR     = 42 // saiu/desfez o grupo
-	S_TRADE_REQUEST   = 43 // pedido recebido [int32 fromIdx][string fromName]
-	S_TRADE_OPEN      = 44 // abre a troca [string parceiro]
-	S_TRADE_UPDATE    = 45 // ofertas: [n mine]+itens [n theirs]+itens [byte myOK][byte theirOK]
-	S_TRADE_CLOSE     = 46 // fecha a troca
-	S_SPRITE_DEFS     = 47 // catálogo de defs visuais de sprite [int32 n] + n defs
-	S_DOMAIN_START    = 48 // domínio ativo [casterIdx][anim][place byte][offX][offY][scale][durMs][finalAnim]
-	S_DOMAIN_END      = 49 // domínio acabou [casterIdx]
-	S_SAY             = 50 // balão de fala [idx][string texto][int32 durMs]
-	S_ANIM_ON_ENTITY  = 51 // anim presa a uma entidade (segue ela) [int32 idx][int32 anim]
-	S_CHAR_INFO       = 52 // ficha NIP do próprio player [access][rank][vila][pk][int32 pvpW][int32 pvpL][int32 vipDias][5x byte elemento]
-	S_TOPS            = 53 // ranking [byte tipo][int32 n] + n*[string nome][int32 level][byte vila][byte rank]
-	S_QUEST_DEFS      = 54 // catálogo de quests p/ o editor [int32 n] + n defs
-	S_QUEST_LOG       = 55 // quests do player [int32 n] + n*[num][done][5x progresso]
-	S_QUEST_OFFER     = 56 // NPC oferecendo uma quest [int32 num][nome][desc][offerMsg]
-	S_TRANSFORM_DEFS  = 57 // catálogo de transformações [int32 n] + n defs
-	S_SUMMON_DEFS     = 58 // catálogo de invocações [int32 n] + n defs
-	S_PROJECTILE      = 59 // projétil lançado [int32 id][int32 ownerIdx][int32 spellNum][int32 startX][int32 startY][byte dir][int32 range][int32 speedMs][int32 anim]
-	S_PROJECTILE_END  = 60 // projétil terminou [int32 id][int32 hitX][int32 hitY][byte hit]
-	S_STUNNED         = 61 // você foi atordoado [int32 durMs]
-	S_RESOURCE_DEFS   = 62 // catálogo de recursos (editor + render) [int32 n] + n defs
-	S_MAP_RESOURCES   = 63 // recursos do mapa [int32 n] + n*[slot,defNum,x,y,byte exhausted]
-	S_RESOURCE_STATE  = 64 // 1 recurso mudou [int32 slot][byte exhausted]
-	S_CRAFT_DEFS      = 65 // catálogo de receitas de craft [int32 n] + n defs
-	S_DOJUTSU_DEFS    = 66 // catálogo de dojutsus [int32 n] + n defs
-	S_FRIENDS         = 67 // lista de amigos [int32 n] + n*[string nome][byte online][int32 mapa]
-	S_HOTBAR          = 68 // hotbar [12 × (byte tipo)(int32 num)]
-	S_CLASS_DEFS      = 69 // catálogo de classes (editor + criação) [int32 n] + n defs
+	S_HELLO_OK            = 1  // [int32 seuIndex]
+	S_MAP_DATA            = 2  // [int32 mapNum][map binario]
+	S_MAP_SAVED           = 3  // [int32 mapNum]
+	S_ALERT               = 4  // [string msg]
+	S_PLAYER_DATA         = 5  // [int32 idx][string nome][int32 sprite][int32 map][int32 x][int32 y][byte dir]
+	S_PLAYER_MOVE         = 6  // [int32 idx][int32 x][int32 y][byte dir]
+	S_PLAYER_DIR          = 7  // [int32 idx][byte dir]
+	S_PLAYER_LEFT         = 8  // [int32 idx]
+	S_PLAYER_XY           = 9  // sua posição autoritativa [int32 x][int32 y][byte dir]
+	S_NEW_CHAR            = 10 // logou sem personagem -> criar [int32 nClasses][string nome]...
+	S_LOGIN_OK            = 11 // login aceito (aguarde entrada no jogo ou criação)
+	S_VITALS              = 12 // seus vitals [int32 hp][int32 maxHp][int32 mp][int32 maxMp][int32 level][int32 exp][int32 nextExp]
+	S_NPC_DATA            = 13 // lista de NPCs do mapa: [int32 n] + n*[slot,sprite,nome,x,y,dir,hp,maxHp]
+	S_NPC_MOVE            = 14 // [int32 slot][int32 x][int32 y][byte dir]
+	S_NPC_VITALS          = 15 // [int32 slot][int32 hp][int32 maxHp]
+	S_NPC_DEAD            = 16 // [int32 slot]
+	S_ATTACK              = 17 // alguém atacou [byte tipo(0=player,1=npc)][int32 idx]
+	S_PLAYER_VITALS       = 18 // hp de outro player (barra) [int32 idx][int32 hp][int32 maxHp]
+	S_ACTION_MSG          = 19 // dano flutuante [string txt][int32 x][int32 y][int32 cor]
+	S_NPC_DEFS            = 20 // catálogo de NPCs p/ o editor [int32 n] + n defs
+	S_ITEM_DEFS           = 21 // catálogo de itens p/ o editor [int32 n] + n defs
+	S_INVENTORY           = 22 // inventário completo [int32 n] + n*[int32 num][int32 value]
+	S_INV_SLOT            = 23 // update de 1 slot [int32 idx][int32 num][int32 value]
+	S_MAP_ITEMS           = 24 // itens no chão do mapa [int32 n] + n*[slot,num,value,x,y]
+	S_MAP_ITEM_SPAWN      = 25 // 1 item caiu/apareceu [slot,num,value,x,y]
+	S_MAP_ITEM_REMOVE     = 26 // item sumiu do chão [int32 slot]
+	S_WORN_EQ             = 27 // teu equipamento [int32 armor][int32 weapon][int32 helmet][int32 shield]
+	S_MAP_WORN_EQ         = 28 // equipamento de outro player [int32 idx][int32 armor][int32 weapon][int32 helmet][int32 shield]
+	S_STATS               = 29 // teus stats [int32 str][int32 end][int32 int][int32 agi][int32 will][int32 points][int32 hpPts][int32 eaPts][int32 refinePts]
+	S_SPELL_DEFS          = 30 // catálogo de spells p/ o editor [int32 n] + n defs
+	S_SPELLS              = 31 // spells aprendidas [int32 n] + n*[num,nome,icon,mpCost,cdTime,type,recastTele]
+	S_SPELL_CAST          = 32 // efeito de spell [casterIdx][spellNum][x][y][type][spellAnim][castAnim]
+	S_ANIM_DEFS           = 33 // catálogo de animações [int32 n] + n defs
+	S_SHOP_DEFS           = 34 // catálogo de lojas p/ o editor [int32 n] + n defs
+	S_OPEN_SHOP           = 35 // abre a loja [int32 num][string nome][int32 buyRate][int32 n] + n trades
+	S_CLOSE_SHOP          = 36 // fecha a loja
+	S_BANK                = 37 // conteúdo do banco [int32 n=99] + n*[int32 num][int32 value]
+	S_CLOSE_BANK          = 38 // fecha o banco
+	S_CHAT                = 39 // [byte canal][string nome][string msg]
+	S_PARTY               = 40 // grupo: [int32 n] + n*[idx,nome,hp,maxHp,level]
+	S_PARTY_INVITE        = 41 // convite recebido [int32 fromIdx][string fromName]
+	S_PARTY_CLEAR         = 42 // saiu/desfez o grupo
+	S_TRADE_REQUEST       = 43 // pedido recebido [int32 fromIdx][string fromName]
+	S_TRADE_OPEN          = 44 // abre a troca [string parceiro]
+	S_TRADE_UPDATE        = 45 // ofertas: [n mine]+itens [n theirs]+itens [byte myOK][byte theirOK]
+	S_TRADE_CLOSE         = 46 // fecha a troca
+	S_SPRITE_DEFS         = 47 // catálogo de defs visuais de sprite [int32 n] + n defs
+	S_DOMAIN_START        = 48 // domínio ativo [casterIdx][anim][place byte][offX][offY][scale][durMs][finalAnim]
+	S_DOMAIN_END          = 49 // domínio acabou [casterIdx]
+	S_SAY                 = 50 // balão de fala [idx][string texto][int32 durMs]
+	S_ANIM_ON_ENTITY      = 51 // anim presa a uma entidade (segue ela) [int32 idx][int32 anim]
+	S_CHAR_INFO           = 52 // ficha NIP do próprio player [access][rank][vila][pk][int32 pvpW][int32 pvpL][int32 vipDias][5x byte elemento]
+	S_TOPS                = 53 // ranking [byte tipo][int32 n] + n*[string nome][int32 level][byte vila][byte rank]
+	S_QUEST_DEFS          = 54 // catálogo de quests p/ o editor [int32 n] + n defs
+	S_QUEST_LOG           = 55 // quests do player [int32 n] + n*[num][done][5x progresso]
+	S_QUEST_OFFER         = 56 // NPC oferecendo uma quest [int32 num][nome][desc][offerMsg]
+	S_TRANSFORM_DEFS      = 57 // catálogo de transformações [int32 n] + n defs
+	S_SUMMON_DEFS         = 58 // catálogo de invocações [int32 n] + n defs
+	S_PROJECTILE          = 59 // projétil lançado [int32 id][int32 ownerIdx][int32 spellNum][int32 startX][int32 startY][byte dir][int32 range][int32 speedMs][int32 anim]
+	S_PROJECTILE_END      = 60 // projétil terminou [int32 id][int32 hitX][int32 hitY][byte hit]
+	S_STUNNED             = 61 // você foi atordoado [int32 durMs]
+	S_RESOURCE_DEFS       = 62 // catálogo de recursos (editor + render) [int32 n] + n defs
+	S_MAP_RESOURCES       = 63 // recursos do mapa [int32 n] + n*[slot,defNum,x,y,byte exhausted]
+	S_RESOURCE_STATE      = 64 // 1 recurso mudou [int32 slot][byte exhausted]
+	S_CRAFT_DEFS          = 65 // catálogo de receitas de craft [int32 n] + n defs
+	S_DOJUTSU_DEFS        = 66 // catálogo de dojutsus [int32 n] + n defs
+	S_FRIENDS             = 67 // lista de amigos [int32 n] + n*[string nome][byte online][int32 mapa]
+	S_HOTBAR              = 68 // hotbar [12 × (byte tipo)(int32 num)]
+	S_CLASS_DEFS          = 69 // catálogo de classes (editor + criação) [int32 n] + n defs
+	S_PASSIVE_DEFS        = 70 // catálogo de passivas [int32 n] + n defs
+	S_PASSIVES            = 71 // estado da árvore [points][n]+[passive,rank,spell]
+	S_DOMAIN_CLASH        = 72 // colisão de domínios no mapa [int32 n] + n*[int32 ownerIdx][string nome][int32 arenaMap] (n<2 = sem colisão)
+	S_MAP_PREVIEW         = 73 // dados de um mapa SÓ para renderização (arena de domínio na tela dividida) [wire de mapa]
+	S_DOMAIN_DUEL         = 74 // barra do embate de domínios [byte ativo] + se 1: [idxA][nomeA][mpA][idxB][nomeB][mpB]
+	S_DOMAIN_EXTEND       = 75 // renova a validade da anim de domínio no cliente [int32 idx][int32 remMs] (embate congela a contagem)
+	S_SLOWED              = 76 // desaceleração atual (aura Mugen) [int32 pct] — o cliente reduz a velocidade de andar
+	S_WEATHER_DEFS        = 77 // catálogo de climas customizados [int32 n] + n defs (mapa usa weather = 100+num)
+	S_SPELL_PERSIST_START = 78 // visual persistente de técnica [owner][spell][anim][place][offX][offY][scale][durMs][finalAnim][fixed][ax][ay]
+	S_SPELL_PERSIST_END   = 79 // encerra visual persistente de técnica [owner][spell]
+	S_CAST_BAR            = 80 // barra de cast do PRÓPRIO conjurador [int32 durMs][string nome] (durMs 0 = esconder)
+	S_CLAN_DEFS           = 81 // catálogo de clãs (editor + criação) [int32 n] + n defs
 )
 
 // Access levels (fiel ao modConstants: ADMIN_*). 0/1 = jogador comum.
@@ -250,6 +271,11 @@ const (
 	DirLeft  = 2
 	DirRight = 3
 )
+
+func validDir(dir byte) bool {
+	return dir <= DirRight
+}
+
 const (
 	AttrWalkable = 0
 	AttrBlocked  = 1
@@ -267,6 +293,8 @@ const (
 	AttrOnClick  = 15 // roda script ao clicar (precisa de clique no tile no cliente)
 	AttrScript   = 16 // roda script ao pisar [Data1=nº do script][Data2=arg]
 )
+
+const maxStringBytes = 4096
 
 // Buffer de escrita/leitura (equivalente ao clsBuffer).
 type Buffer struct {
@@ -335,9 +363,17 @@ func (b *Buffer) ReadInt32() int32 {
 func (b *Buffer) ReadString() string {
 	n := int(b.ReadInt32())
 	if n <= 0 || b.read+n > len(b.data) {
+		if n > 0 {
+			b.read = len(b.data)
+		}
 		return ""
 	}
-	s := string(b.data[b.read : b.read+n])
+	end := b.read + n
+	readEnd := end
+	if n > maxStringBytes {
+		readEnd = b.read + maxStringBytes
+	}
+	s := string(b.data[b.read:readEnd])
 	b.read += n
 	return s
 }

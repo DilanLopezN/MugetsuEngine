@@ -7,6 +7,7 @@ set -e
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVER_DIR="$DIR/server"
 CLIENT_DIR="$DIR/client"
+AI_DIR="$DIR/ai_services"
 
 # localizar o go (pode estar no snap)
 GO_BIN="$(command -v go || true)"
@@ -22,6 +23,9 @@ if [ -z "$LOVE_BIN" ]; then
     echo "ERRO: LÖVE não encontrado. Instale com: sudo apt install love"
     exit 1
 fi
+
+NODE_BIN="$(command -v node || true)"
+NPM_BIN="$(command -v npm || true)"
 
 # subir o Postgres (Docker) e esperar ficar saudável
 echo ">> subindo Postgres (docker compose)..."
@@ -53,7 +57,39 @@ echo ">> compilando servidor..."
 echo ">> encerrando servidores antigos (se houver)..."
 pkill -f 'mugetsu-server' 2>/dev/null || true
 command -v fuser >/dev/null && fuser -k 7777/tcp 2>/dev/null || true
+
+echo ">> encerrando ai_services antigos (se houver)..."
+pkill -f "$AI_DIR/src/server.js" 2>/dev/null || true
+pkill -f 'mugetsu-ai-services' 2>/dev/null || true
+command -v fuser >/dev/null && fuser -k 8787/tcp 2>/dev/null || true
 sleep 1
+
+AI_PID=""
+if [ -d "$AI_DIR" ]; then
+    if [ -z "$NODE_BIN" ]; then
+        echo ">> AVISO: Node.js não encontrado; AI Help ficará indisponível."
+    else
+        if [ ! -d "$AI_DIR/node_modules" ]; then
+            if [ -z "$NPM_BIN" ]; then
+                echo ">> AVISO: npm não encontrado; não consegui instalar ai_services."
+            else
+                echo ">> instalando dependências do ai_services..."
+                if ! ( cd "$AI_DIR" && "$NPM_BIN" install ); then
+                    echo ">> AVISO: npm install falhou; AI Help ficará indisponível."
+                fi
+            fi
+        fi
+        if [ -d "$AI_DIR/node_modules" ]; then
+            echo ">> iniciando ai_services (porta 8787)..."
+            if [ -n "$NPM_BIN" ]; then
+                ( cd "$AI_DIR" && "$NPM_BIN" start ) &
+            else
+                ( cd "$AI_DIR" && "$NODE_BIN" src/server.js ) &
+            fi
+            AI_PID=$!
+        fi
+    fi
+fi
 
 # subir o servidor
 # DEV: convidado entra como Creator (acesso total a editores/admin). Em produção,
@@ -61,10 +97,21 @@ sleep 1
 echo ">> iniciando servidor (porta 7777)..."
 ( cd "$SERVER_DIR" && MUGETSU_GUEST_ACCESS=5 ./mugetsu-server ) &
 SERVER_PID=$!
+CLIENT_PID=""
 
-# encerrar o servidor quando o cliente sair / Ctrl+C
+# encerrar processos quando os clientes saírem / Ctrl+C
 cleanup() {
     echo ""
+    if [ -n "$CLIENT_PID" ]; then
+        echo ">> encerrando cliente principal (pid $CLIENT_PID)..."
+        kill "$CLIENT_PID" 2>/dev/null || true
+        wait "$CLIENT_PID" 2>/dev/null || true
+    fi
+    if [ -n "$AI_PID" ]; then
+        echo ">> encerrando ai_services (pid $AI_PID)..."
+        kill "$AI_PID" 2>/dev/null || true
+        wait "$AI_PID" 2>/dev/null || true
+    fi
     echo ">> encerrando servidor (pid $SERVER_PID)..."
     kill "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
@@ -82,6 +129,12 @@ if ! kill -0 "$SERVER_PID" 2>/dev/null; then
     exit 1
 fi
 
-# subir o cliente (foreground)
-echo ">> iniciando cliente LÖVE..."
-"$LOVE_BIN" "$CLIENT_DIR"
+# sobe o cliente principal como o fluxo antigo do start.sh, e abre o segundo
+# cliente via client.sh para teste multiplayer.
+echo ">> iniciando cliente principal LÖVE..."
+"$LOVE_BIN" "$CLIENT_DIR" &
+CLIENT_PID=$!
+sleep 1
+
+echo ">> iniciando segundo cliente via client.sh..."
+"$DIR/client.sh"

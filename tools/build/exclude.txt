@@ -1,0 +1,9 @@
+# Padrões (relativos a client/) que NUNCA entram no Mugetsu.love.
+# Os assets vão à parte (game-assets/, ver optimize_assets.sh).
+assets/*
+*.luac
+*.pdn
+*.db
+*.log
+# Na BUILD DE JOGO (GAME=1), o build.sh também remove os editores/admin:
+# (lista em GAME_STRIP no build.sh)

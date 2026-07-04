@@ -1,5 +1,5 @@
--- Editor de Dojutsu (INSERT -> Dojutsu): lista 1..20 + propriedades.
--- Dojutsu = MUDANÇA DE STATUS: escolhe qual atributo/HP/MP aumenta enquanto ativo
+-- Editor de Técnica Ocular (INSERT -> Técnica Ocular): lista 1..20 + propriedades.
+-- Técnica Ocular = MUDANÇA DE STATUS: escolhe qual atributo/HP/MP aumenta enquanto ativo
 -- (+ esquiva/reflexão opcionais). Serialização via Special.writeDojutsu.
 
 local W = require("src.widgets")
@@ -11,7 +11,7 @@ local LW = 210
 local ROW = 22
 
 local BOOST_NAMES = { [0] = "Nenhum", "Força (Str)", "Resistência (End)", "Inteligência (Int)",
-    "Agilidade (Agi)", "Vontade (Will)", "HP máximo", "MP máximo" }
+    "Agilidade (Agi)", "Vontade (Will)", "HP máximo", "EA máxima" }
 
 local DojutsuEditor = {}
 DojutsuEditor.__index = DojutsuEditor
@@ -33,7 +33,7 @@ function DojutsuEditor:setDefs(defs)
     self.defs = defs or {}
     self.loaded = true
     self:select(self.selected)
-    self.status = "Catálogo de dojutsus carregado."
+    self.status = "Catálogo de técnicas oculares carregado."
 end
 
 function DojutsuEditor:select(num)
@@ -55,7 +55,7 @@ function DojutsuEditor:buildUI()
 
     local function num(px, yy, label, val) return ui:field(px, yy, 100, 22, label, val or 0, true) end
     local y = 120
-    self.fDur = num(x1, y, "Duração (ms)", d.durationMs); self.fMP = num(x1 + 130, y, "Custo MP", d.mpCost); y = y + 52
+    self.fDur = num(x1, y, "Duração (ms)", d.durationMs); self.fMP = num(x1 + 130, y, "Custo EA", d.mpCost); y = y + 52
     self.fLvl = num(x1, y, "Level req", d.reqLevel); self.fCD = num(x1 + 130, y, "Recarga (ms)", d.cdTime); y = y + 52
     self.fAnim = num(x1, y, "Animação", d.anim); y = y + 52
 
@@ -87,7 +87,7 @@ function DojutsuEditor:save()
     self.defs[self.selected] = d
     self.api.saveDojutsu(d)
     self.dirty = false
-    self.status = ("Dojutsu %d (%s) salvo!"):format(d.num, d.name)
+    self.status = ("Técnica ocular %d (%s) salva!"):format(d.num, d.name)
 end
 
 function DojutsuEditor:clear()
@@ -95,7 +95,7 @@ function DojutsuEditor:clear()
     self.defs[self.selected] = d
     self.api.saveDojutsu(d)
     self:buildUI()
-    self.status = ("Dojutsu %d limpo."):format(self.selected)
+    self.status = ("Técnica ocular %d limpa."):format(self.selected)
 end
 
 function DojutsuEditor:inList(mx) return mx < LW end
@@ -136,7 +136,7 @@ function DojutsuEditor:draw()
     love.graphics.setColor(0.1, 0.1, 0.14)
     love.graphics.rectangle("fill", 0, 0, LW, h)
     love.graphics.setColor(1, 1, 1)
-    love.graphics.print("DOJUTSUS", 10, 12)
+    love.graphics.print("TÉCNICAS OCULARES", 10, 12)
     love.graphics.setScissor(0, 40, LW, h - 40)
     for i = 1, MAX do
         local ry = 40 + (i - 1) * ROW - self.scroll
@@ -157,12 +157,12 @@ function DojutsuEditor:draw()
     if not self.loaded then love.graphics.print(self.status, LW + 24, 60); return end
 
     local x1 = LW + 24
-    love.graphics.print("EDITOR DE DOJUTSU  —  #" .. self.selected, x1, 12)
+    love.graphics.print("EDITOR DE TÉCNICA OCULAR  —  #" .. self.selected, x1, 12)
     if self.dirty then
         love.graphics.setColor(1, 0.7, 0.3); love.graphics.print("* nao salvo", x1 + 300, 12); love.graphics.setColor(1, 1, 1)
     end
     love.graphics.setColor(0.6, 0.9, 1)
-    love.graphics.print("Dojutsu = mudança de status (escolha o que aumenta)", x1, 90)
+    love.graphics.print("Técnica ocular = mudança de status (escolha o que aumenta)", x1, 90)
     love.graphics.setColor(1, 1, 1)
 
     self.ui:draw()

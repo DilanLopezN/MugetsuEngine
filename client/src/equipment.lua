@@ -14,14 +14,17 @@ Eq.__index = Eq
 
 -- ordem ENUM do servidor: Weapon(0) Armor(1) Helmet(2) Shield(3)
 Eq.NAMES = { "Arma", "Armadura", "Capacete", "Escudo" }
-Eq.STAT_NAMES = { "For", "End", "Int", "Agi", "Von" }
+-- 6-9 são pseudo-stats: pontos DIRETO em HP/EA/refinamento/EAR
+-- (servidor 5, 6, 7 e 8); Ref decide colisões de domínio
+Eq.STAT_NAMES = { "For", "End", "Int", "Agi", "Von", "HP+", "EA+", "Ref", "EAR+" }
+Eq.NSTATS = 9
 
 function Eq.new(api, inv)
     local self = setmetatable({}, Eq)
     self.api = api  -- { useStatPoint = fn(statNum0) }  (desequip/equip via drag no main)
     self.inv = inv  -- HUD de inventário, p/ alinhar acima dele
     self.slots = { 0, 0, 0, 0 } -- [1..4] = item num (ordem enum)
-    self.stats = { 0, 0, 0, 0, 0 }
+    self.stats = { 0, 0, 0, 0, 0, 0, 0, 0, 0 }
     self.points = 0
     self.visible = false
     return self
@@ -33,7 +36,7 @@ function Eq:layout()
     self.inv:layout() -- garante geometria atual do inventário
     self.w = self.inv.w
     self.x = self.inv.x
-    self.h = 140
+    self.h = 184 -- 4 linhas de stats (5 atributos + HP/EA/Ref/EAR + pontos)
     self.y = self.inv.y - self.h - 10 -- logo acima do inventário
     self.statY = self.y + 88
 end
@@ -67,11 +70,11 @@ function Eq:statCellPos(i)
     return self.x + 10 + col * cw, self.statY + row * 22, cw
 end
 
--- índice 1-5 do stat sob o cursor (p/ alocar ponto), ou nil
+-- índice 1-9 do stat sob o cursor (envia stat-1 ao servidor; 9=EAR), ou nil
 function Eq:statAt(mx, my)
     if not self.visible then return nil end
     self:layout()
-    for i = 1, 5 do
+    for i = 1, Eq.NSTATS do
         local sx, sy, cw = self:statCellPos(i)
         if mx >= sx and mx < sx + cw and my >= sy and my < sy + 20 then return i end
     end
@@ -111,8 +114,8 @@ function Eq:draw(drag)
         love.graphics.printf(Eq.NAMES[i], cx - 4, cy + CELL - 2, CELL + 4, "center")
     end
 
-    -- stats (3 col x 2 linhas) + pontos
-    for i = 1, 5 do
+    -- stats (3 col x 4 linhas) + pontos; HP+/EA+/EAR+ = pontos alocados direto no vital
+    for i = 1, Eq.NSTATS do
         local sx, sy, cw = self:statCellPos(i)
         local has = self.points > 0
         love.graphics.setColor(0.8, 0.8, 0.85)
@@ -122,12 +125,24 @@ function Eq:draw(drag)
             love.graphics.print("[+]", sx + cw - 28, sy)
         end
     end
-    -- pontos (3ª coluna, 2ª linha — onde não há stat)
-    local px = self.x + 10 + 2 * ((self.w - 20) / 3)
-    local py = self.statY + 22
+    -- pontos (célula livre após EAR)
+    local px, py = self:statCellPos(10)
     love.graphics.setColor(self.points > 0 and 0.9 or 0.55, 0.9, 0.4)
     love.graphics.print("Pontos: " .. tostring(self.points), px, py)
     love.graphics.setColor(1, 1, 1)
+    -- tooltip: item equipado ou explicação do stat sob o mouse
+    if not drag then
+        local mx, my = love.mouse.getPosition()
+        local hi = self:hitSlot(mx, my)
+        local text
+        if hi and self.slots[hi] and self.slots[hi] > 0 then
+            text = require("src.tipinfo").item(self.slots[hi])
+        else
+            local st = self:statAt(mx, my)
+            if st then text = require("src.tipinfo").stat(st) end
+        end
+        if text then require("src.widgets").tooltip(text, mx, my) end
+    end
 end
 
 return Eq

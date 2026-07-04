@@ -1,6 +1,6 @@
 package main
 
-// Projéteis (SpellTypeReta): jutsus que viajam em linha reta, tile a tile, até
+// Projéteis (SpellTypeReta): técnicas inatas que viajam em linha reta, tile a tile, até
 // acertar o PRIMEIRO alvo (NPC ou player em PvP) ou bater numa parede / esgotar
 // o alcance. Espelha o ProjectileRec/SHandleProjectile do VB6, mas tile-based.
 //
@@ -24,7 +24,7 @@ type Projectile struct {
 	spellNum  int32
 	power     int32
 	stun      int32 // ms de atordoamento no acerto (0 = nenhum)
-	push      bool  // empurra o alvo 1 tile no acerto
+	knock     byte  // deslocamento no acerto: KnockPush empurra / KnockPull atrai
 	anim      int32 // SpellAnim (gráfico do projétil + impacto)
 	remaining int32 // tiles restantes até esgotar o alcance
 	speedMs   int32 // ms por tile (do SpellDef ou padrão)
@@ -107,12 +107,57 @@ func (g *Game) spawnProjectileLane(p *Player, def *SpellDef, power, rng, speed, 
 	pr := &Projectile{
 		id: g.projSeq, owner: p, mapNum: p.mapNum,
 		x: sx, y: sy, dir: p.dir, spellNum: def.Num,
-		power: power, stun: def.StunDuration, push: def.IsPush != 0,
+		power: power, stun: def.StunDuration, knock: knockOf(def),
 		anim: def.SpellAnim, remaining: rng, speedMs: speed,
 		nextMs: nowMs() + int64(speed),
 	}
 	g.projectiles[p.mapNum] = append(g.projectiles[p.mapNum], pr)
 	g.toMap(p.mapNum, projectileSpawnPacket(pr, speed), nil)
+}
+
+func (g *Game) activeProjectile(p *Player, spellNum int32) *Projectile {
+	for _, pr := range g.projectiles[p.mapNum] {
+		if pr.owner == p && pr.spellNum == spellNum && !pr.dead {
+			return pr
+		}
+	}
+	return nil
+}
+
+func (g *Game) recastTeleportToProjectile(p *Player, def *SpellDef) bool {
+	pr := g.activeProjectile(p, def.Num)
+	if pr == nil {
+		return false
+	}
+	m := g.world.GetMap(pr.mapNum)
+	if m == nil || !m.InBounds(int(pr.x), int(pr.y)) ||
+		g.resourceBlocked(pr.mapNum, pr.x, pr.y) ||
+		g.tileOccupied(pr.mapNum, pr.x, pr.y, p, nil) {
+		p.send(actionMsg("Destino bloqueado.", p.x, p.y, colRed))
+		g.endProjectile(pr, pr.x, pr.y, false)
+		g.projectiles[pr.mapNum] = compactProjectiles(g.projectiles[pr.mapNum])
+		return true
+	}
+	if p.inShop > 0 {
+		p.inShop = 0
+		p.send(closeShopPacket())
+	}
+	if p.inBank {
+		p.inBank = false
+		p.send(closeBankPacket())
+	}
+	g.endProjectile(pr, pr.x, pr.y, false)
+	g.projectiles[pr.mapNum] = compactProjectiles(g.projectiles[pr.mapNum])
+	p.x, p.y = pr.x, pr.y
+	if g.onStepTile(p, 0) {
+		return true
+	}
+	p.send(playerXY(p))
+	if !p.invisible {
+		g.toMap(p.mapNum, playerMovePacket(p), p)
+	}
+	g.tryPickup(p)
+	return true
 }
 
 // projectileTick avança todos os projéteis cujo timer estourou (chamado pelo
@@ -153,10 +198,18 @@ func (g *Game) stepProjectile(pr *Projectile) {
 		return
 	}
 	pr.x, pr.y = nx, ny
-	// acerta o 1º NPC vivo no tile (dano + stun/push)
+	// acerta o 1º NPC vivo no tile (dano + stun/push + DoT + respingo AoE)
 	for _, n := range g.mapNpcs[pr.mapNum] {
 		if n.alive && n.x == nx && n.y == ny {
-			g.spellHitNpc(pr.owner, pr.mapNum, n, pr.power, pr.stun, pr.push, pr.dir)
+			g.spellHitNpc(pr.owner, pr.mapNum, n, pr.spellNum, pr.power, pr.stun, pr.knock, pr.dir)
+			if def := g.spellDefs[pr.spellNum]; def != nil {
+				if def.Duration > 0 && n.alive { // veneno/queimadura na flecha
+					g.applyDoTNpc(pr.owner, pr.mapNum, n, def, max32(1, pr.power/2))
+				}
+				// IsAoE: o projétil EXPLODE no impacto (Forma Linha usa o Raio
+				// como meia-largura do leque, mas o respingo só sai com IsAoE)
+				g.spellSplash(pr.owner, def, pr.mapNum, nx, ny, n, nil, pr.power, pr.knock)
+			}
 			g.endProjectile(pr, nx, ny, true)
 			return
 		}
@@ -165,7 +218,13 @@ func (g *Game) stepProjectile(pr *Projectile) {
 	// -> muta mapPlayers; o return logo a seguir evita iterar depois disso.
 	for op := range g.mapPlayers[pr.mapNum] {
 		if op.x == nx && op.y == ny && g.canPvP(pr.owner, op) {
-			g.spellHitPlayer(pr.owner, op, pr.power, pr.stun, pr.push, pr.dir)
+			g.spellHitPlayer(pr.owner, op, pr.spellNum, pr.power, pr.stun, pr.knock, pr.dir)
+			if def := g.spellDefs[pr.spellNum]; def != nil {
+				if def.Duration > 0 && g.players[op.index] == op && op.hp > 0 {
+					g.applyDoTPlayer(pr.owner, op, def, max32(1, pr.power/2))
+				}
+				g.spellSplash(pr.owner, def, pr.mapNum, nx, ny, nil, op, pr.power, pr.knock)
+			}
 			g.endProjectile(pr, nx, ny, true)
 			return
 		}

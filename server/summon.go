@@ -99,12 +99,13 @@ func (g *Game) activateSummon(p *Player, num int32, charge bool) {
 	if d == nil || d.Name == "" {
 		return
 	}
-	if p.level < d.ReqLevel {
+	// ReqLevel só no caminho do painel (charge): spell/test-mode já validaram
+	if charge && p.level < d.ReqLevel {
 		p.send(alertPacket("Level insuficiente para invocar " + d.Name + "."))
 		return
 	}
 	if charge && p.mp < d.MPCost {
-		p.send(actionMsg("Chakra insuficiente!", p.x, p.y, colRed))
+		p.send(actionMsg("EA insuficiente!", p.x, p.y, colRed))
 		return
 	}
 	if charge {

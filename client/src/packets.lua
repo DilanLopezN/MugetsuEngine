@@ -1,7 +1,7 @@
 -- IDs de pacote (devem bater com protocol.go).
 return {
     -- versão de protocolo (enviada em C_HELLO/C_LOGIN/C_NEW_ACCOUNT)
-    PROTOCOL_VERSION = 5,
+    PROTOCOL_VERSION = 10,
     -- Cliente -> Servidor
     C_HELLO       = 1,  -- [string nome][int32 sprite]
     C_REQUEST_MAP = 2,
@@ -82,6 +82,15 @@ return {
     C_DUEL               = 77, -- duelo [byte ação][int32 alvoIdx] (0=desafiar 1=aceitar 2=recusar)
     C_REQUEST_DOJUTSUS   = 78, -- pede o catálogo de dojutsus (abre editor)
     C_SAVE_DOJUTSU       = 79, -- salva uma definição de dojutsu
+    C_REQUEST_PASSIVES   = 80, -- pede catálogo/estado da árvore de passivas
+    C_SAVE_PASSIVE       = 81, -- salva definição de passiva
+    C_ALLOC_PASSIVE      = 82, -- aloca ponto [passiveNum][spellNum]
+    C_RESET_PASSIVES     = 83, -- limpa a árvore e reembolsa os pontos
+    C_REQUEST_WEATHERS   = 84, -- pede o catálogo de climas customizados
+    C_SAVE_WEATHER       = 85, -- salva uma definição de clima (editor)
+    C_TARGET             = 86, -- alvo explícito [int32 idx] (>0=player, <0=NPC no slot -idx, 0=limpar)
+    C_REQUEST_CLANS      = 87, -- pede o catálogo de clãs (abre editor)
+    C_SAVE_CLAN          = 88, -- salva uma definição de clã (editor)
     -- ações de C_ADMIN
     ADM_SET_ACCESS = 0, ADM_SET_RANK = 1, ADM_SET_VILA = 2, ADM_SET_ELEMENT = 3,
     ADM_KICK = 4, ADM_SPAWN_ITEM = 5, ADM_SET_VIP = 6, ADM_WARP_ME_TO = 7,
@@ -156,4 +165,16 @@ return {
     S_FRIENDS        = 67, -- lista de amigos [int32 n] + n*[nome][online byte][mapa int32]
     S_HOTBAR         = 68, -- hotbar [12 × (byte tipo)(int32 num)]
     S_CLASS_DEFS     = 69, -- catálogo de classes (editor + criação) [int32 n] + n defs
+    S_PASSIVE_DEFS   = 70, -- catálogo de passivas
+    S_PASSIVES       = 71, -- pontos/alocações da árvore
+    S_DOMAIN_CLASH   = 72, -- colisão de domínios [n]+n*[ownerIdx][nome][arenaMap] (n<2 = limpa)
+    S_MAP_PREVIEW    = 73, -- wire de mapa SÓ p/ cenário (arena da tela dividida)
+    S_DOMAIN_DUEL    = 74, -- barra do embate [ativo byte] + se 1: [idxA][nomeA][mpA][idxB][nomeB][mpB]
+    S_DOMAIN_EXTEND  = 75, -- renova a validade da anim de domínio [idx][remMs] (embate congela)
+    S_SLOWED         = 76, -- desaceleração atual (aura Mugen) [pct] — reduz a velocidade de andar
+    S_WEATHER_DEFS   = 77, -- catálogo de climas customizados [n] + n defs (mapa usa 100+num)
+    S_CLAN_DEFS      = 81, -- catálogo de clãs (editor + criação) [int32 n] + n defs
+    S_SPELL_PERSIST_START = 78, -- visual persistente de técnica [owner][spell][anim][place][offX][offY][scale][durMs][finalAnim][fixed][ax][ay]
+    S_SPELL_PERSIST_END   = 79, -- encerra visual persistente de técnica [owner][spell]
+    S_CAST_BAR            = 80, -- barra de cast do próprio conjurador [int32 durMs][string nome] (0 = esconder)
 }

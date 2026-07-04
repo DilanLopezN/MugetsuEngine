@@ -3,3 +3,5 @@
 
 /assets
 **/assets
+ai_services/.env
+ai_services/node_modules/

@@ -1,0 +1,4 @@
+# Copie para "server.cfg" ao lado do Mugetsu.exe / AppImage.
+# O cliente conecta neste servidor (ordem: server.cfg > env MUGETSU_HOST/PORT > padrão).
+host=127.0.0.1
+port=7777

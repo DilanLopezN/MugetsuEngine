@@ -39,6 +39,15 @@ func maxMPFor(level int32, intelligence int32) int32 {
 	}
 	return 40 + level*10 + intelligence*3
 }
+
+// maxEARFor: EAR máxima (Energia Amaldiçoada Reversa, 3º vital) — escala com
+// a VONTADE (o 5º atributo, até então reservado).
+func maxEARFor(level int32, will int32) int32 {
+	if level < 1 {
+		level = 1
+	}
+	return 20 + level*5 + will*3
+}
 func expForLevel(level int32) int32 {
 	if level < 1 {
 		level = 1
@@ -67,6 +76,13 @@ func (p *Player) playerDamage() int32 {
 	// bônus de transformação ativa (Modo Sábio/Bijuu, etc.)
 	if bonus := p.dmgBonusPercent(); bonus > 0 {
 		dmg = dmg * (100 + bonus) / 100
+	}
+	// % de dano de buffs/debuffs de Técnica Inata (com sinal)
+	if pct := p.buffDmgPct(); pct != 0 {
+		dmg = dmg * (100 + pct) / 100
+		if dmg < 1 {
+			dmg = 1
+		}
 	}
 	return dmg
 }
@@ -103,14 +119,19 @@ func (g *Game) initVitals(p *Player, acc *Account) {
 	p.level, p.exp = level, exp
 	endu := p.getStat(StatEnd)
 	intl := p.getStat(StatInt)
+	will := p.getStat(StatWill)
 	p.maxHp, p.maxMp = maxHPFor(level, endu), maxMPFor(level, intl)
-	p.hp, p.mp = p.maxHp, p.maxMp
+	p.maxEar = maxEARFor(level, will)
+	p.hp, p.mp, p.ear = p.maxHp, p.maxMp, p.maxEar
 	if acc != nil && acc.Char != nil {
 		if acc.Char.HP > 0 && acc.Char.HP <= p.maxHp {
 			p.hp = acc.Char.HP
 		}
 		if acc.Char.MP > 0 && acc.Char.MP <= p.maxMp {
 			p.mp = acc.Char.MP
+		}
+		if acc.Char.Ear > 0 && acc.Char.Ear <= p.maxEar {
+			p.ear = acc.Char.Ear
 		}
 	}
 }
@@ -126,6 +147,9 @@ func vitalsPacket(p *Player) []byte {
 	b.WriteInt32(p.level)
 	b.WriteInt32(p.exp)
 	b.WriteInt32(expForLevel(p.level))
+	// EAR no FIM do wire (compat): 3º vital, barra branca no cliente
+	b.WriteInt32(p.ear)
+	b.WriteInt32(p.maxEar)
 	return frame(b)
 }
 
@@ -233,24 +257,40 @@ func (g *Game) damageNpcBy(p *Player, n *MapNpc, dmg int32, color int32) {
 func (g *Game) giveExp(p *Player, amount int32) {
 	p.exp += amount
 	p.send(actionMsg("+"+strconv.Itoa(int(amount))+" exp", p.x, p.y, colGreen))
+	leveled := false
+	passiveAwarded := false
 	for p.exp >= expForLevel(p.level) {
 		p.exp -= expForLevel(p.level)
 		p.level++
-		// ganha pontos de stat ao upar (fiel ao VB6: 5 pts/nível)
+		leveled = true
+		// 5 pontos distribuíveis de status por nível.
 		p.points += 5
-		endu := p.getStat(StatEnd)
-		intl := p.getStat(StatInt)
-		p.maxHp, p.maxMp = maxHPFor(p.level, endu), maxMPFor(p.level, intl)
-		p.hp, p.mp = p.maxHp, p.maxMp
-		p.send(actionMsgKind("Level Up!", p.x, p.y, colCyan, ActionMsgScreen))
-		g.toMap(p.mapNum, actionMsg("Level Up!", p.x, p.y, colCyan), p)
-		if p.applyRank() { // subiu de rank ninja?
-			p.send(actionMsgKind("Agora você é "+rankName(p.rank)+"!", p.x, p.y, colYellow, ActionMsgScreen))
+		if p.level%100 == 0 {
+			p.passivePoints++
+			passiveAwarded = true
+		}
+		p.send(actionMsgKind("Nivel aumentado!", p.x, p.y, colCyan, ActionMsgScreen))
+		g.toMap(p.mapNum, actionMsg("Nivel aumentado!", p.x, p.y, colCyan), p)
+		g.unlockClassSpells(p, true)
+		if p.applyRank() {
+			p.send(actionMsgKind("Agora voce e "+rankName(p.rank)+"!", p.x, p.y, colYellow, ActionMsgScreen))
 			g.sendCharInfo(p)
+		}
+	}
+	if leveled {
+		g.recalcVitals(p)
+		p.hp, p.mp = p.maxHp, p.maxMp
+		g.toMap(p.mapNum, playerVitalsPacket(p), p)
+		g.sendStats(p)
+		if passiveAwarded {
+			p.send(g.passivesPacket(p))
+			p.send(actionMsgKind("+1 ponto de arvore de habilidades!", p.x, p.y, colYellow, ActionMsgScreen))
 		}
 	}
 	p.send(vitalsPacket(p))
 }
+
+const autosaveMs = 120000 // autosave periódico do mundo (2 min)
 
 // ---- tick (chamado pelo ator) ----
 func (g *Game) combatTick() {
@@ -268,11 +308,28 @@ func (g *Game) combatTick() {
 		g.partyTick()
 		g.transformTick(now) // acaba transformações expiradas (~1s)
 		g.dojutsuTick(now)   // acaba dojutsus expirados (~1s)
+		g.buffTick(now)      // acaba buffs/debuffs de Técnica Inata e kokusen (~1s)
+	}
+	// AUTOSAVE periódico: um crash não perde mais que ~2min de progresso
+	// (persistPlayer é assíncrono — não trava o tick)
+	if now-g.lastAutosaveMs >= autosaveMs {
+		g.lastAutosaveMs = now
+		saved := 0
+		for _, p := range g.players {
+			if p.account != nil {
+				g.persistPlayer(p)
+				saved++
+			}
+		}
+		if saved > 0 {
+			logf("autosave: %d personagens salvos", saved)
+		}
 	}
 	g.castTick(now)       // magias com cast time que terminaram
 	g.projectileTick(now) // projéteis em voo (SpellTypeReta): avança e resolve acertos
 	g.resourceTick(now)   // respawn de recursos coletáveis esgotados
 	g.effectTick(now)     // DoT/HoT (dano/cura ao longo do tempo)
+	g.domainDuelTick(now) // embates de domínio: consumo de EA + congela expiração
 	g.domainTick(now)     // domínios ativos: DoT + expiração (auto-throttle interno)
 }
 
@@ -315,6 +372,7 @@ func (g *Game) npcTick(now int64) {
 					n.hp = n.def.HP
 					n.x, n.y, n.dir = n.spawnX, n.spawnY, n.spawnDir
 					n.stunnedUntil = 0
+					n.dmgDebuffPct, n.debuffUntil = 0, 0 // respawn limpa o debuff
 					respawned = true
 				}
 				continue
@@ -382,7 +440,12 @@ func (g *Game) npcAttackPlayer(n *MapNpc, p *Player) {
 		g.toMap(p.mapNum, actionMsg("Bloqueou!", p.x, p.y, colCyan), nil)
 		return
 	}
-	dmg := n.def.Damage - p.protection()
+	base := n.def.Damage
+	// debuff de Técnica Inata no NPC (reduz o dano dele enquanto durar)
+	if n.dmgDebuffPct != 0 && nowMs() < n.debuffUntil {
+		base = base * (100 + n.dmgDebuffPct) / 100
+	}
+	dmg := base - p.protection()
 	if dmg < 1 {
 		dmg = 1
 	}
@@ -492,7 +555,7 @@ func (g *Game) npcCast(mapNum int32, n *MapNpc, target *Player, def *SpellDef) {
 		tx, ty = n.x, n.y
 		g.toMap(mapNum, actionMsg("+"+strconv.Itoa(int(power)), n.x, n.y, colGreen), nil)
 		g.toMap(mapNum, npcVitalsPacket(n), nil)
-	case SpellTypeHealMP, SpellTypeWarp, SpellTypeScript, SpellTypePet, SpellTypeDash, SpellTypeTrans, SpellTypeDojutsu:
+	case SpellTypeHealMP, SpellTypeWarp, SpellTypeScript, SpellTypePet, SpellTypeDash, SpellTypeTrans, SpellTypeInata:
 		tx, ty = n.x, n.y // só efeito visual
 	default: // dano no alvo (DamageHP/MP/Area/Reta)
 		g.npcSpellDamage(n, target, power)
@@ -543,8 +606,14 @@ func (g *Game) killPlayer(p *Player) {
 	}
 	g.removePlayerEffects(p) // morte limpa DoT/HoT
 	p.dojutsu = 0            // morte desativa o dojutsu
-	sm, sx, sy := vilaSpawn(p.vila)
-	g.warp(p, sm, int(sx), int(sy)) // renasce na própria vila
+	p.casting = nil          // morte cancela magia em conjuração (não dispara do respawn)
+	g.endDomain(p)           // morte encerra o próprio domínio (teleportados voltam)
+	p.domainShields = nil    // e derruba os escudos de domínio recebidos
+	g.clearCombatBuffs(p)    // morte limpa buffs de Técnica Inata, kokusen e combos
+	g.recalcVitals(p)
+	p.hp, p.mp = p.maxHp, p.maxMp
+	sm, sx, sy := g.clanSpawn(p.vila)
+	g.warp(p, sm, int(sx), int(sy)) // renasce no ponto do seu clã
 	p.send(vitalsPacket(p))
 	g.toMap(p.mapNum, playerVitalsPacket(p), p)
 }
@@ -563,6 +632,13 @@ func (g *Game) regenTick() {
 			p.mp += p.maxMp/20 + 1
 			if p.mp > p.maxMp {
 				p.mp = p.maxMp
+			}
+			changed = true
+		}
+		if p.ear < p.maxEar { // EAR regenera no mesmo ritmo da EA
+			p.ear += p.maxEar/20 + 1
+			if p.ear > p.maxEar {
+				p.ear = p.maxEar
 			}
 			changed = true
 		}

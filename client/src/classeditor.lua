@@ -1,5 +1,5 @@
 -- Editor de Classes (INSERT -> Classe): lista 1..50 à esquerda + propriedades
--- (nome, desc, locked, stats iniciais, pontos, sprites M/F, itens e jutsus
+-- (nome, desc, locked, stats iniciais, pontos, sprites M/F, itens e técnicas inatas
 -- iniciais). Classe 100% configurável. Serialização espelha server/classdef.go.
 
 local W = require("src.widgets")
@@ -12,7 +12,8 @@ local Sprite = require("src.sprite")
 local MAX = 50
 local LW = 210
 local ROW = 22
-local SLOTS = 4 -- sprites por sexo / itens / jutsus mostrados no editor
+local SLOTS = 4 -- sprites por sexo / itens mostrados no editor
+local SPELL_ROWS = 7
 
 local ClassEditor = {}
 ClassEditor.__index = ClassEditor
@@ -25,14 +26,37 @@ local function readList(b)
     for i = 1, n do out[i] = b:readInt32() end
     return out
 end
+local function readSpellUnlocks(b, legacy)
+    local out = {}
+    if b:remaining() >= 4 then
+        local n = b:readInt32()
+        for i = 1, n do
+            out[i] = { spell = b:readInt32(), level = math.max(1, b:readInt32()) }
+        end
+    end
+    if #out == 0 then
+        for _, s in ipairs(legacy or {}) do
+            if s > 0 then out[#out + 1] = { spell = s, level = 1 } end
+        end
+    end
+    return out
+end
 local function writeList(b, list)
     list = list or {}
     b:writeInt32(#list)
     for _, v in ipairs(list) do b:writeInt32(v) end
 end
+local function writeSpellUnlocks(b, list)
+    list = list or {}
+    b:writeInt32(#list)
+    for _, sp in ipairs(list) do
+        b:writeInt32(sp.spell or 0)
+        b:writeInt32(sp.level or 1)
+    end
+end
 
 function ClassEditor.readDef(b)
-    local d = { stats = {}, maleSprites = {}, femaleSprites = {}, startItems = {}, startSpells = {} }
+    local d = { stats = {}, maleSprites = {}, femaleSprites = {}, startItems = {}, startSpells = {}, spellUnlocks = {} }
     d.num = b:readInt32()
     d.name = b:readString()
     d.desc = b:readString()
@@ -44,6 +68,7 @@ function ClassEditor.readDef(b)
     local n = b:readInt32()
     for i = 1, n do d.startItems[i] = { item = b:readInt32(), value = b:readInt32() } end
     d.startSpells = readList(b)
+    d.spellUnlocks = readSpellUnlocks(b, d.startSpells)
     return d
 end
 
@@ -60,6 +85,7 @@ function ClassEditor.writeDef(b, d)
     b:writeInt32(#items)
     for _, it in ipairs(items) do b:writeInt32(it.item or 0); b:writeInt32(it.value or 0) end
     writeList(b, d.startSpells)
+    writeSpellUnlocks(b, d.spellUnlocks)
 end
 
 ----------------------------------------------------------------------
@@ -72,6 +98,8 @@ function ClassEditor.new(api)
     self.loaded = false
     self.dirty = false
     self.cur = { locked = 0 }
+    self.spellPage = 1
+    self.spellRows = {}
     self.status = "Carregando catálogo..."
     return self
 end
@@ -84,12 +112,61 @@ function ClassEditor:setDefs(defs)
 end
 
 function ClassEditor:select(num)
+    self:syncSpellRowsFromUI()
     self.selected = math.max(1, math.min(MAX, num))
+    self.spellPage = 1
+    self.spellSource = nil
+    self:buildUI()
+end
+
+function ClassEditor:loadSpellRows(d)
+    local rows = {}
+    local src = d.spellUnlocks or {}
+    if #src == 0 then
+        for _, s in ipairs(d.startSpells or {}) do
+            if s > 0 then src[#src + 1] = { spell = s, level = 1 } end
+        end
+    end
+    for _, sp in ipairs(src) do
+        rows[#rows + 1] = { spell = sp.spell or sp[1] or 0, level = math.max(1, sp.level or sp[2] or 1) }
+    end
+    if #rows == 0 then rows[1] = { spell = 0, level = 1 } end
+    self.spellRows = rows
+end
+
+function ClassEditor:syncSpellRowsFromUI()
+    if not self.fSpell then return end
+    for i, f in pairs(self.fSpell) do
+        self.spellRows[i] = self.spellRows[i] or { spell = 0, level = 1 }
+        self.spellRows[i].spell = W.num(f, 0)
+    end
+    for i, f in pairs(self.fSpellLevel or {}) do
+        self.spellRows[i] = self.spellRows[i] or { spell = 0, level = 1 }
+        self.spellRows[i].level = math.max(1, W.num(f, 1))
+    end
+end
+
+function ClassEditor:addSpellRow()
+    self:syncSpellRowsFromUI()
+    self.spellRows[#self.spellRows + 1] = { spell = 0, level = 1 }
+    self.spellPage = math.ceil(#self.spellRows / SPELL_ROWS)
+    self:buildUI()
+    self.dirty = true
+end
+
+function ClassEditor:changeSpellPage(delta)
+    self:syncSpellRowsFromUI()
+    local pages = math.max(1, math.ceil(#self.spellRows / SPELL_ROWS))
+    self.spellPage = math.max(1, math.min(pages, self.spellPage + delta))
     self:buildUI()
 end
 
 function ClassEditor:buildUI()
     local d = self.defs[self.selected] or { num = self.selected }
+    if self.spellSource ~= self.selected then
+        self:loadSpellRows(d)
+        self.spellSource = self.selected
+    end
     self.cur.locked = d.locked or 0
     self.dirty = false
     local ui = W.newManager(); self.ui = ui
@@ -119,9 +196,9 @@ function ClassEditor:buildUI()
         self.fFemale[i] = num(x2 + 120, 54 + (i - 1) * 44, "Sprite F " .. i, fs[i])
     end
 
-    -- coluna 3: itens iniciais (item#+qty+picker) e jutsus iniciais (spell#+picker)
-    self.fItem, self.fQty, self.fSpell = {}, {}, {}
-    local sit, ssp = d.startItems or {}, d.startSpells or {}
+    -- coluna 3: itens iniciais (item#+qty+picker) e técnicas inatas por level
+    self.fItem, self.fQty, self.fSpell, self.fSpellLevel = {}, {}, {}, {}
+    local sit = d.startItems or {}
     for i = 1, SLOTS do
         local iy = 54 + (i - 1) * 44
         self.fItem[i] = num(x3, iy, "Item " .. i, sit[i] and sit[i].item)
@@ -130,12 +207,31 @@ function ClassEditor:buildUI()
         end end)(self.fItem[i]))
         self.fQty[i] = num(x3 + 130, iy, "Qtd", sit[i] and sit[i].value)
     end
-    for i = 1, SLOTS do
-        local sy = 54 + (SLOTS + i) * 44 + 8
-        self.fSpell[i] = num(x3, sy, "Jutsu " .. i, ssp[i])
-        ui:button(x3 + 94, sy, 26, 22, "...", (function(f) return function()
-            Picker.openSpells(function(n) f.value = tostring(n) end)
-        end end)(self.fSpell[i]))
+    local pages = math.max(1, math.ceil(#self.spellRows / SPELL_ROWS))
+    local base = (self.spellPage - 1) * SPELL_ROWS
+    local sy0 = 252
+    ui:button(x3, sy0 - 30, 26, 22, "<", function() self:changeSpellPage(-1) end)
+    ui:button(x3 + 32, sy0 - 30, 84, 22, "+ Técnica", function() self:addSpellRow() end)
+    ui:button(x3 + 122, sy0 - 30, 26, 22, ">", function() self:changeSpellPage(1) end)
+    self.spellPageLabel = ("Pag %d/%d"):format(self.spellPage, pages)
+    for row = 1, SPELL_ROWS do
+        local i = base + row
+        if i <= #self.spellRows then
+            local sy = sy0 + (row - 1) * 38
+            local sp = self.spellRows[i] or {}
+            self.fSpell[i] = num(x3, sy, "Técnica " .. i, sp.spell)
+            ui:button(x3 + 94, sy, 26, 22, "...", (function(f) return function()
+                Picker.openSpells(function(n) f.value = tostring(n) end)
+            end end)(self.fSpell[i]))
+            self.fSpellLevel[i] = num(x3 + 130, sy, "Lv", sp.level or 1)
+            ui:button(x3 + 224, sy, 26, 22, "x", (function(idx) return function()
+                self:syncSpellRowsFromUI()
+                self.spellRows[idx].spell = 0
+                self.spellRows[idx].level = 1
+                self:buildUI()
+                self.dirty = true
+            end end)(i))
+        end
     end
 
     ui:button(x1, 470, 110, 30, "Salvar", function() self:save() end)
@@ -143,15 +239,20 @@ function ClassEditor:buildUI()
 end
 
 function ClassEditor:gather()
+    self:syncSpellRowsFromUI()
     local items = {}
     for i = 1, SLOTS do
         local it, q = W.num(self.fItem[i], 0), W.num(self.fQty[i], 0)
         if it > 0 then items[#items + 1] = { item = it, value = math.max(1, q) } end
     end
-    local spells = {}
-    for i = 1, SLOTS do
-        local s = W.num(self.fSpell[i], 0)
-        if s > 0 then spells[#spells + 1] = s end
+    local spells, unlocks = {}, {}
+    for _, row in ipairs(self.spellRows or {}) do
+        local s = math.floor(row.spell or 0)
+        if s > 0 then
+            local lv = math.max(1, math.floor(row.level or 1))
+            spells[#spells + 1] = s
+            unlocks[#unlocks + 1] = { spell = s, level = lv }
+        end
     end
     local male, female = {}, {}
     for i = 1, SLOTS do
@@ -165,7 +266,7 @@ function ClassEditor:gather()
         stats = { W.num(self.fStr, 0), W.num(self.fEnd, 0), W.num(self.fInt, 0), W.num(self.fAgi, 0), W.num(self.fWill, 0) },
         startPoints = W.num(self.fPoints, 0),
         maleSprites = male, femaleSprites = female,
-        startItems = items, startSpells = spells,
+        startItems = items, startSpells = spells, spellUnlocks = unlocks,
     }
 end
 
@@ -180,6 +281,8 @@ end
 function ClassEditor:clear()
     local d = { num = self.selected, name = "" }
     self.defs[self.selected] = d
+    self.spellRows = { { spell = 0, level = 1 } }
+    self.spellSource = self.selected
     self.api.saveClass(d)
     self:buildUI()
     self.status = ("Classe %d limpa."):format(self.selected)
@@ -256,7 +359,8 @@ function ClassEditor:draw()
     love.graphics.setColor(0.6, 0.9, 1)
     love.graphics.print("SPRITES (M / F)", x2, 36)
     love.graphics.print("ITENS INICIAIS", x3, 36)
-    love.graphics.print("JUTSUS INICIAIS", x3, 54 + (SLOTS) * 44 + 8 - 18)
+    love.graphics.print("TÉCNICAS POR LEVEL", x3, 226)
+    if self.spellPageLabel then love.graphics.print(self.spellPageLabel, x3 + 154, 226) end
     love.graphics.setColor(1, 1, 1)
 
     self.ui:draw()
@@ -269,15 +373,17 @@ function ClassEditor:draw()
         love.graphics.setColor(1, 1, 1)
     end
 
-    -- preview do 1º sprite masculino + nomes resolvidos de item/jutsu
+    -- preview do 1º sprite masculino + nomes resolvidos de item/técnica
     local sp = W.num(self.fMale[1], 0)
     if sp > 0 then Sprite.drawPreview(sp, x2 + 244, 70, 2, Sprite.DIR.DOWN) end
     love.graphics.setColor(0.7, 0.9, 0.7)
     for i = 1, SLOTS do
         local it = W.num(self.fItem[i], 0)
         if it > 0 then love.graphics.print(ItemDB.name(it), x3 + 168, 54 + (i - 1) * 44 + 4) end
-        local s = W.num(self.fSpell[i], 0)
-        if s > 0 then love.graphics.print(SpellDB.name(s), x3 + 130, 54 + (SLOTS + i) * 44 + 12) end
+    end
+    for _, f in pairs(self.fSpell or {}) do
+        local s = W.num(f, 0)
+        if s > 0 then love.graphics.print(SpellDB.name(s), x3 + 256, f.y + 4) end
     end
     love.graphics.setColor(1, 1, 1)
     Picker.draw()

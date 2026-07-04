@@ -12,6 +12,14 @@ local quadCache = {}
 function Anim.setDefs(list) Anim.defs = list end
 function Anim.get(num) return Anim.defs[num] end
 
+local function defScale(d)
+    local scale = tonumber(d and d.scale) or 100
+    if scale <= 0 then scale = 100 end
+    if scale < 10 then scale = 10 end
+    if scale > 500 then scale = 500 end
+    return scale / 100
+end
+
 -- chave do ajuste por quadro (camada 1-based, frame 0-based)
 function Anim.frameKey(layer, frame) return layer .. ":" .. frame end
 
@@ -34,7 +42,7 @@ function Anim.drawLayer(d, layer, cx, cy, t, scale)
     local frames = math.max(1, (d.frames and d.frames[layer]) or 1)
     local rec = Anim.sheet(sprite)
     if not rec then return false end
-    scale = scale or 1
+    scale = (scale or 1) * defScale(d)
     -- recorte com margem (offset) e espaço entre quadros (igual ao editor de sprite)
     local offX = (d.offsetX and d.offsetX[layer]) or 0
     local offY = (d.offsetY and d.offsetY[layer]) or 0

@@ -1,10 +1,11 @@
--- Hotbar de spells/jutsus (~picHotbar do frmMain). Slots horizontais no rodapé
+-- Hotbar de técnicas inatas/spells (~picHotbar do frmMain). Slots horizontais no rodapé
 -- com ícone, tecla (1-0), custo de MP e cooldown visual. Lançar = tecla ou clique.
 
 local SpellGfx = require("src.spellgfx")
 
 local CELL = 44
 local KEYS = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0" }
+local SPELL_TYPE_RETA = 5
 
 local SpellBar = {}
 SpellBar.__index = SpellBar
@@ -27,7 +28,8 @@ function SpellBar:trigger(i)
     local s = self.spells[i]
     if not s then return false end
     local now = love.timer.getTime()
-    if self.cdUntil[i] and now < self.cdUntil[i] then return false end
+    local recastable = s.type == SPELL_TYPE_RETA and (s.recastTele or 0) ~= 0
+    if self.cdUntil[i] and now < self.cdUntil[i] and not recastable then return false end
     self.cdUntil[i] = now + (s.cdTime or 0) / 1000
     self.api.cast(i - 1) -- servidor usa índice 0-based
     return true

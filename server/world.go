@@ -10,17 +10,36 @@ import (
 )
 
 const (
-	MaxMaps     = 300
-	MaxMapNpcs  = 30
-	LayerCount  = 6  // Ground, Autotile, Mask, Mask2, Fringe, Fringe2
-	DefaultMaxX = 39 // mapa novo já preenche a tela (40x22 tiles)
-	DefaultMaxY = 21
+	MaxMaps           = 300
+	MaxMapNpcs        = 30
+	LayerCount        = 6 // Ground, Autotile, Mask, Mask2, Fringe, Fringe2
+	MaxTileAnimFrames = 64
+	MinTileScale      = 10
+	MaxTileScale      = 500
+	DefaultMaxX       = 39 // mapa novo já preenche a tela (40x22 tiles)
+	DefaultMaxY       = 21
+	// Moral do mapa: zona segura (sem PvP, sem técnicas) x zona perigosa (libera).
+	MoralDanger = 0 // PvP e técnicas liberados
+	MoralSafe   = 1 // zona segura: sem PvP e sem uso de técnicas (padrão)
 )
 
 type TileData struct {
+	X          int32           `json:"x"`
+	Y          int32           `json:"y"`
+	Tileset    int32           `json:"tileset"` // 0 = vazio
+	FrameW     int32           `json:"frameW,omitempty"`
+	FrameH     int32           `json:"frameH,omitempty"`
+	AnimMs     int32           `json:"animMs,omitempty"`
+	AnimFrames []TileAnimFrame `json:"animFrames,omitempty"`
+	Scale      int32           `json:"scale,omitempty"`
+}
+
+type TileAnimFrame struct {
+	Tileset int32 `json:"tileset"`
 	X       int32 `json:"x"`
 	Y       int32 `json:"y"`
-	Tileset int32 `json:"tileset"` // 0 = vazio
+	FrameW  int32 `json:"frameW,omitempty"`
+	FrameH  int32 `json:"frameH,omitempty"`
 }
 
 type Tile struct {
@@ -36,7 +55,11 @@ type Tile struct {
 type Map struct {
 	Name     string `json:"name"`
 	Music    string `json:"music"`
-	Weather  int32  `json:"weather"`
+	// Background: PNG de alta qualidade desenhado ATRÁS dos tiles, esticado
+	// para cobrir o mapa inteiro. Nome do arquivo em client/assets/backgrounds
+	// (com ou sem .png). Vazio = sem fundo.
+	Background string `json:"background,omitempty"`
+	Weather    int32  `json:"weather"`
 	Revision int32  `json:"revision"`
 	Moral    byte   `json:"moral"`
 	Up       int32  `json:"up"`
@@ -76,9 +99,10 @@ func NewWorld(store Store) *World {
 
 func BlankMap() *Map {
 	m := &Map{
-		Name: "Untitled",
-		MaxX: DefaultMaxX,
-		MaxY: DefaultMaxY,
+		Name:  "Untitled",
+		MaxX:  DefaultMaxX,
+		MaxY:  DefaultMaxY,
+		Moral: MoralSafe, // por padrão todo mapa novo é zona segura (sem PvP/técnicas)
 	}
 	m.allocTiles()
 	return m
@@ -113,6 +137,29 @@ func (m *Map) normalize() {
 			row := make([]Tile, h)
 			copy(row, m.Tiles[x])
 			m.Tiles[x] = row
+		}
+	}
+}
+
+func clampTileScale(scale int32) int32 {
+	if scale <= 0 {
+		return 100
+	}
+	if scale < MinTileScale {
+		return MinTileScale
+	}
+	if scale > MaxTileScale {
+		return MaxTileScale
+	}
+	return scale
+}
+
+func (m *Map) normalizeTileScales() {
+	for x := 0; x <= int(m.MaxX); x++ {
+		for y := 0; y <= int(m.MaxY); y++ {
+			for l := 0; l < LayerCount; l++ {
+				m.Tiles[x][y].Layer[l].Scale = clampTileScale(m.Tiles[x][y].Layer[l].Scale)
+			}
 		}
 	}
 }
@@ -209,6 +256,7 @@ func (w *World) seedWorld() {
 // de forma ASSÍNCRONA — o loop do jogo não bloqueia em I/O.
 func (w *World) SaveMap(num int32, m *Map) error {
 	m.normalize()
+	m.normalizeTileScales()
 	m.Revision++
 	w.maps[num] = m
 	store := w.store
@@ -246,6 +294,23 @@ func WriteMap(b *Buffer, num int32, m *Map) {
 				b.WriteInt32(t.Layer[l].X)
 				b.WriteInt32(t.Layer[l].Y)
 				b.WriteInt32(t.Layer[l].Tileset)
+				b.WriteInt32(t.Layer[l].FrameW)
+				b.WriteInt32(t.Layer[l].FrameH)
+				b.WriteInt32(t.Layer[l].AnimMs)
+				n := len(t.Layer[l].AnimFrames)
+				if n > MaxTileAnimFrames {
+					n = MaxTileAnimFrames
+				}
+				b.WriteInt32(int32(n))
+				for i := 0; i < n; i++ {
+					fr := t.Layer[l].AnimFrames[i]
+					b.WriteInt32(fr.Tileset)
+					b.WriteInt32(fr.X)
+					b.WriteInt32(fr.Y)
+					b.WriteInt32(fr.FrameW)
+					b.WriteInt32(fr.FrameH)
+				}
+				b.WriteInt32(clampTileScale(t.Layer[l].Scale))
 			}
 			b.WriteByte(t.Type)
 			b.WriteInt32(t.Data1)
@@ -258,6 +323,7 @@ func WriteMap(b *Buffer, num int32, m *Map) {
 	for i := 0; i < MaxMapNpcs; i++ {
 		b.WriteInt32(m.Npc[i])
 	}
+	b.WriteString(m.Background)
 }
 
 func ReadMap(b *Buffer) (int32, *Map) {
@@ -286,6 +352,38 @@ func ReadMap(b *Buffer) (int32, *Map) {
 				t.Layer[l].X = b.ReadInt32()
 				t.Layer[l].Y = b.ReadInt32()
 				t.Layer[l].Tileset = b.ReadInt32()
+				t.Layer[l].FrameW = b.ReadInt32()
+				t.Layer[l].FrameH = b.ReadInt32()
+				t.Layer[l].AnimMs = b.ReadInt32()
+				n := b.ReadInt32()
+				if n > 0 {
+					remaining := b.Remaining() - 4 // reserva o Scale da camada
+					if remaining < 0 {
+						remaining = 0
+					}
+					available := int32(remaining / 20)
+					if n > available {
+						n = available
+					}
+					keep := n
+					if keep > MaxTileAnimFrames {
+						keep = MaxTileAnimFrames
+					}
+					t.Layer[l].AnimFrames = make([]TileAnimFrame, 0, keep)
+					for i := int32(0); i < n; i++ {
+						fr := TileAnimFrame{
+							Tileset: b.ReadInt32(),
+							X:       b.ReadInt32(),
+							Y:       b.ReadInt32(),
+							FrameW:  b.ReadInt32(),
+							FrameH:  b.ReadInt32(),
+						}
+						if i < keep {
+							t.Layer[l].AnimFrames = append(t.Layer[l].AnimFrames, fr)
+						}
+					}
+				}
+				t.Layer[l].Scale = clampTileScale(b.ReadInt32())
 			}
 			t.Type = b.ReadByte()
 			t.Data1 = b.ReadInt32()
@@ -298,5 +396,6 @@ func ReadMap(b *Buffer) (int32, *Map) {
 	for i := 0; i < MaxMapNpcs; i++ {
 		m.Npc[i] = b.ReadInt32()
 	}
+	m.Background = b.ReadString()
 	return num, m
 }

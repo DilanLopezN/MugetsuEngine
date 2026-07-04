@@ -104,6 +104,7 @@ function SpriteEditor.new(api)
     self.frameW, self.frameH = 0, 0     -- 0 = auto (sheet/cols|rows)
     self.spacingX, self.spacingY = 0, 0
     self.frameOff = {}          -- [ "col:row" ] = { dx, dy }  (ajuste por quadro)
+    self.tab = "layout"         -- "layout" | "frames"
     self.dragTarget = "sheet"   -- "sheet" (folha toda) | "frame" (1 quadro)
     self.selCol, self.selRow = 0, 0
     self.dragging = false       -- arrastando a imagem sob o grid
@@ -230,22 +231,22 @@ end
 
 function SpriteEditor:buildUI()
     local ui = W.newManager(); self.ui = ui
-    local x1 = LW + 30
+    local x1 = LW + 24
     local function sync()
         -- aplica os campos no estado pra o preview atualizar ao vivo
-        self.cols = math.max(1, W.num(self.fCols, self.cols))
-        self.rows = math.max(1, W.num(self.fRows, self.rows))
-        self.frameW = math.max(1, W.num(self.fFrameW, self.frameW))
-        self.frameH = math.max(1, W.num(self.fFrameH, self.frameH))
-        self.spacingX = math.max(0, W.num(self.fSpX, self.spacingX))
-        self.spacingY = math.max(0, W.num(self.fSpY, self.spacingY))
-        self.displayH = math.max(0, W.num(self.fH, self.displayH))
-        self.walkFrames = math.max(0, W.num(self.fWalk, self.walkFrames))
-        self.frameMs = math.max(10, W.num(self.fMs, self.frameMs))
-        self.idleCol = math.max(0, W.num(self.fIdle, self.idleCol))
-        self.attackCol = W.num(self.fAtk, self.attackCol)
-        self.offsetX = W.num(self.fOffX, self.offsetX)
-        self.offsetY = W.num(self.fOffY, self.offsetY)
+        if self.fCols then self.cols = math.max(1, W.num(self.fCols, self.cols)) end
+        if self.fRows then self.rows = math.max(1, W.num(self.fRows, self.rows)) end
+        if self.fFrameW then self.frameW = math.max(1, W.num(self.fFrameW, self.frameW)) end
+        if self.fFrameH then self.frameH = math.max(1, W.num(self.fFrameH, self.frameH)) end
+        if self.fSpX then self.spacingX = math.max(0, W.num(self.fSpX, self.spacingX)) end
+        if self.fSpY then self.spacingY = math.max(0, W.num(self.fSpY, self.spacingY)) end
+        if self.fH then self.displayH = math.max(0, W.num(self.fH, self.displayH)) end
+        if self.fWalk then self.walkFrames = math.max(0, W.num(self.fWalk, self.walkFrames)) end
+        if self.fMs then self.frameMs = math.max(10, W.num(self.fMs, self.frameMs)) end
+        if self.fIdle then self.idleCol = math.max(0, W.num(self.fIdle, self.idleCol)) end
+        if self.fAtk then self.attackCol = W.num(self.fAtk, self.attackCol) end
+        if self.fOffX then self.offsetX = W.num(self.fOffX, self.offsetX) end
+        if self.fOffY then self.offsetY = W.num(self.fOffY, self.offsetY) end
     end
     self.sync = sync
     -- mudar Cols/Linhas re-deriva o tamanho do quadro (caminho simples 4x4 etc.)
@@ -268,97 +269,146 @@ function SpriteEditor:buildUI()
         if self.fAtk then self.fAtk.value = tostring(self.attackCol) end
     end
 
-    -- navegação
-    ui:button(x1, 36, 30, 24, "<<", function()
+    -- navegação e ações principais
+    local topY = 38
+    ui:button(x1, topY, 30, 24, "<<", function()
         local i = self:selIndex(); if i > 1 then self:select(self.nums[i - 1]) end
     end)
-    ui:button(x1 + 34, 36, 30, 24, ">>", function()
+    ui:button(x1 + 34, topY, 30, 24, ">>", function()
         local i = self:selIndex(); if i < #self.nums then self:select(self.nums[i + 1]) end
     end)
-    self.fGoto = ui:field(x1 + 80, 36, 56, 24, "Ir p/ #", self.sel, true)
-    ui:button(x1 + 140, 36, 50, 24, "Ir", function() self:select(W.num(self.fGoto, self.sel)) end)
+    self.fGoto = ui:field(x1 + 78, topY, 54, 24, "Ir p/ #", self.sel, true)
+    ui:button(x1 + 136, topY, 42, 24, "Ir", function() self:select(W.num(self.fGoto, self.sel)) end)
+    ui:button(x1 + 198, topY, 120, 26, "SALVAR", function() sync(); self:save() end)
+    ui:button(x1 + 326, topY, 138, 26, "Auto/limpar", function() self:clearDef() end)
+    ui:button(x1 + 472, topY, 170, 26, "Exportar redim.", function() sync(); self:exportResized() end)
 
-    -- grade (nº de quadros) + tamanho do quadro
-    local gy = 88
-    ui:label(x1, gy - 18, "Grade (nº de quadros)              Tamanho do quadro (px):")
-    self.fCols   = self:numCtl(ui, x1, gy, "Cols", self.cols, 1, 1, regrid)
-    self.fRows   = self:numCtl(ui, x1 + 120, gy, "Linhas", self.rows, 1, 1, regrid)
-    self.fFrameW = self:numCtl(ui, x1 + 270, gy, "Larg", self.frameW, 1, 1, sync)
-    self.fFrameH = self:numCtl(ui, x1 + 390, gy, "Alt", self.frameH, 1, 1, sync)
+    self.fImport = ui:field(x1 + 660, topY, 260, 24, "Importar imagem", self.fImport and self.fImport.value or "")
+    ui:button(x1 + 928, topY, 76, 24, "Importar", function() self:importFile(self.fImport.value) end)
 
-    -- espaçamento entre quadros + offset do recorte (ou arraste a folha)
-    local sy2 = 134
-    ui:label(x1, sy2 - 18, "Espaço entre quadros              Offset do recorte (ou arraste a folha →):")
-    self.fSpX  = self:numCtl(ui, x1, sy2, "EspX", self.spacingX, 0, 1, sync)
-    self.fSpY  = self:numCtl(ui, x1 + 120, sy2, "EspY", self.spacingY, 0, 1, sync)
-    self.fOffX = self:numCtl(ui, x1 + 270, sy2, "OffX", self.offsetX, -99999, 1, sync)
-    self.fOffY = self:numCtl(ui, x1 + 390, sy2, "OffY", self.offsetY, -99999, 1, sync)
-    ui:button(x1 + 500, sy2, 60, 22, "Zerar", function()
+    local c1, c2, c3, c4 = x1, x1 + 126, x1 + 252, x1 + 378
+    local tabY = 72
+    local bLayout = ui:button(x1, tabY, 92, 24, "Layout", function() self.tab = "layout"; self:buildUI() end)
+    local bFrames = ui:button(x1 + 98, tabY, 92, 24, "Frames", function()
+        self.tab = "frames"
+        self.dragTarget = "frame"
+        self:buildUI()
+    end)
+    bLayout.active = self.tab == "layout"
+    bFrames.active = self.tab == "frames"
+
+    if self.tab == "frames" then
+        local fy = 122
+        ui:label(x1, fy - 20, "Animação do personagem")
+        self.fWalk = self:numCtl(ui, c1, fy, "Passos", self.walkFrames, 0, 1, sync)
+        self.fMs   = self:numCtl(ui, c2, fy, "ms", self.frameMs, 10, 10, sync)
+        self.fIdle = self:numCtl(ui, c3, fy, "Parado", self.idleCol, 0, 1, sync)
+        self.fAtk  = self:numCtl(ui, c4, fy, "Ataque", self.attackCol, -1, 1, sync)
+
+        fy = fy + 52
+        ui:label(x1, fy - 18, "Quadro selecionado")
+        self.fSelCol = self:numCtl(ui, c1, fy, "Col", self.selCol, 0, 1, function()
+            self.selCol = math.max(0, math.min(self.cols - 1, W.num(self.fSelCol, self.selCol)))
+            if self.fSelCol then self.fSelCol.value = tostring(self.selCol) end
+        end)
+        self.fSelRow = self:numCtl(ui, c2, fy, "Linha", self.selRow, 0, 1, function()
+            self.selRow = math.max(0, math.min(self.rows - 1, W.num(self.fSelRow, self.selRow)))
+            if self.fSelRow then self.fSelRow.value = tostring(self.selRow) end
+        end)
+        ui:button(c3, fy, 104, 22, "Zerar quadro", function()
+            self.frameOff[Sprite.frameKey(self.selCol, self.selRow)] = nil
+        end)
+        local fk = Sprite.frameKey(self.selCol, self.selRow)
+        local fb = ui:button(c4, fy, 110, 22, "Espelhar L/R", function()
+            local fo = self.frameOff[fk] or { dx = 0, dy = 0 }
+            fo.flipX = not fo.flipX
+            self.frameOff[fk] = fo
+        end)
+        fb.active = self.frameOff[fk] and self.frameOff[fk].flipX
+
+        fy = fy + 44
+        local sheetBtn = ui:button(x1, fy, 136, 24, "Arrastar folha", function()
+            self.dragTarget = "sheet"; self:buildUI()
+        end)
+        local frameBtn = ui:button(x1 + 146, fy, 148, 24, "Arrastar quadro", function()
+            self.dragTarget = "frame"; self:buildUI()
+        end)
+        sheetBtn.active = self.dragTarget == "sheet"
+        frameBtn.active = self.dragTarget == "frame"
+        ui:label(x1 + 308, fy + 4, "Clique um frame na folha e arraste para ajustar o recorte.")
+        return
+    end
+
+    -- grade e recorte
+    local gy = 116
+    ui:label(x1, gy - 20, "Grade e recorte")
+    self.fCols   = self:numCtl(ui, c1, gy, "Cols", self.cols, 1, 1, regrid)
+    self.fRows   = self:numCtl(ui, c2, gy, "Linhas", self.rows, 1, 1, regrid)
+    self.fFrameW = self:numCtl(ui, c3, gy, "Larg", self.frameW, 1, 1, sync)
+    self.fFrameH = self:numCtl(ui, c4, gy, "Alt", self.frameH, 1, 1, sync)
+
+    local sy2 = 164
+    ui:label(x1, sy2 - 20, "Espaçamento e offset")
+    self.fSpX  = self:numCtl(ui, c1, sy2, "EspX", self.spacingX, 0, 1, sync)
+    self.fSpY  = self:numCtl(ui, c2, sy2, "EspY", self.spacingY, 0, 1, sync)
+    self.fOffX = self:numCtl(ui, c3, sy2, "OffX", self.offsetX, -99999, 1, sync)
+    self.fOffY = self:numCtl(ui, c4, sy2, "OffY", self.offsetY, -99999, 1, sync)
+    ui:button(x1 + 504, sy2, 58, 22, "Zerar", function()
         self.offsetX, self.offsetY = 0, 0
         self.fOffX.value = "0"; self.fOffY.value = "0"
     end)
 
     -- altura na tela
-    local hy = 180
-    ui:label(x1, hy - 18, "Altura na tela de 1 quadro (px):")
+    local hy = 212
+    ui:label(x1, hy - 20, "Altura no jogo")
     self.fH = self:numCtl(ui, x1, hy, "px", self.displayH, 0, 4, sync)
     local presets = { 32, 48, 64, 96, 128 }
     for i, p in ipairs(presets) do
-        ui:button(x1 + 120 + (i - 1) * 56, hy, 50, 22, p .. "px", function()
+        ui:button(x1 + 126 + (i - 1) * 54, hy, 48, 22, p .. "px", function()
             self.displayH = p; self.fH.value = tostring(p)
         end)
     end
 
     -- animação (como o editor de animações: passos + velocidade + colunas)
-    local ny = 228
-    ui:label(x1, ny - 18, "Animação:  passos da caminhada (ping-pong), velocidade e colunas")
-    self.fWalk = self:numCtl(ui, x1, ny, "Passos", self.walkFrames, 0, 1, sync)
-    self.fMs   = self:numCtl(ui, x1 + 130, ny, "ms/frame", self.frameMs, 10, 10, sync)
-    self.fIdle = self:numCtl(ui, x1 + 280, ny, "Col parado", self.idleCol, 0, 1, sync)
-    self.fAtk  = self:numCtl(ui, x1 + 430, ny, "Col ataque", self.attackCol, -1, 1, sync)
+    local ny = 260
+    ui:label(x1, ny - 20, "Animação")
+    self.fWalk = self:numCtl(ui, c1, ny, "Passos", self.walkFrames, 0, 1, sync)
+    self.fMs   = self:numCtl(ui, c2, ny, "ms", self.frameMs, 10, 10, sync)
+    self.fIdle = self:numCtl(ui, c3, ny, "Parado", self.idleCol, 0, 1, sync)
+    self.fAtk  = self:numCtl(ui, c4, ny, "Ataque", self.attackCol, -1, 1, sync)
 
     -- controles do preview: direção + parado/andando
-    local py = 270
-    ui:label(x1, py - 18, "Preview:")
+    local py = 308
+    ui:label(x1, py - 20, "Preview")
     local dirs = { { "Baixo", Sprite.DIR.DOWN }, { "Cima", Sprite.DIR.UP }, { "Esq", Sprite.DIR.LEFT }, { "Dir", Sprite.DIR.RIGHT } }
     for i, dd in ipairs(dirs) do
-        local b = ui:button(x1 + (i - 1) * 64, py, 60, 24, dd[1], function() self.previewDir = dd[2]; self:buildUI() end)
+        local b = ui:button(x1 + (i - 1) * 58, py, 54, 24, dd[1], function() self.previewDir = dd[2]; self:buildUI() end)
         b.active = (self.previewDir == dd[2])
     end
-    local mv = ui:button(x1 + 272, py, 110, 24, self.previewMoving and "Andando" or "Parado", function()
+    local mv = ui:button(x1 + 246, py, 96, 24, self.previewMoving and "Andando" or "Parado", function()
         self.previewMoving = not self.previewMoving; self:buildUI()
     end)
     mv.active = self.previewMoving
+
     -- alvo do arraste na folha: a folha inteira (offset global) ou 1 quadro
-    local dt = ui:button(x1 + 392, py, 170, 24,
+    local dy2 = 350
+    local dt = ui:button(x1, dy2, 178, 24,
         self.dragTarget == "frame" and ("Arrastar: quadro (%d,%d)"):format(self.selCol, self.selRow) or "Arrastar: folha toda",
         function() self.dragTarget = (self.dragTarget == "frame") and "sheet" or "frame"; self:buildUI() end)
     dt.active = (self.dragTarget == "frame")
     if self.dragTarget == "frame" then
-        ui:button(x1 + 572, py, 100, 24, "Zerar quadro", function()
+        ui:button(x1 + 188, dy2, 100, 24, "Zerar quadro", function()
             self.frameOff[Sprite.frameKey(self.selCol, self.selRow)] = nil
         end)
         local fk = Sprite.frameKey(self.selCol, self.selRow)
         local flipped = self.frameOff[fk] and self.frameOff[fk].flipX
-        local fb = ui:button(x1 + 678, py, 110, 24, "Espelhar L/R", function()
+        local fb = ui:button(x1 + 298, dy2, 110, 24, "Espelhar L/R", function()
             local fo = self.frameOff[fk] or { dx = 0, dy = 0 }
             fo.flipX = not fo.flipX
             self.frameOff[fk] = fo
         end)
         fb.active = flipped == true
     end
-
-    -- ações principais
-    local ay = 306
-    ui:button(x1, ay, 130, 30, "SALVAR", function() sync(); self:save() end)
-    ui:button(x1 + 140, ay, 150, 30, "Auto (limpar def)", function() self:clearDef() end)
-
-    -- extras (coluna à direita, acima dos previews)
-    local ex, ey = x1 + 600, 36
-    ui:label(ex, ey - 18, "Extras:")
-    ui:button(ex, ey, 240, 26, "Exportar cópia redimensionada", function() sync(); self:exportResized() end)
-    self.fImport = ui:field(ex, ey + 56, 320, 24, "Importar imagem (caminho do arquivo)", self.fImport and self.fImport.value or "")
-    ui:button(ex + 328, ey + 56, 90, 24, "Importar", function() self:importFile(self.fImport.value) end)
 end
 
 ----------------------------------------------------------------------
@@ -531,6 +581,14 @@ function SpriteEditor:keypressed(key)
     if self.ui and self.ui.focus then
         self.ui:keypressed(key)
         if self.sync then self.sync() end
+        if self.fSelCol then
+            self.selCol = math.max(0, math.min(self.cols - 1, W.num(self.fSelCol, self.selCol)))
+            self.fSelCol.value = tostring(self.selCol)
+        end
+        if self.fSelRow then
+            self.selRow = math.max(0, math.min(self.rows - 1, W.num(self.fSelRow, self.selRow)))
+            self.fSelRow.value = tostring(self.selRow)
+        end
     end
 end
 
@@ -573,7 +631,7 @@ function SpriteEditor:draw()
     love.graphics.setScissor()
     love.graphics.setColor(1, 1, 1)
 
-    local x1 = LW + 30
+    local x1 = LW + 24
     love.graphics.print("EDITOR DE SPRITE  —  #" .. self.sel, x1, 12)
 
     -- UI (campos/botões)
@@ -583,7 +641,8 @@ function SpriteEditor:draw()
 
     -- preview ao vivo na ESCALA REAL do jogo, sobre um tile de 32px
     do
-        local bx, by, bw, bh = x1, 344, 360, 282
+        local bx, by = x1, self.tab == "frames" and 244 or 398
+        local bw, bh = 360, math.max(180, math.min(self.tab == "frames" and 360 or 282, h - by - 86))
         love.graphics.setColor(0.6, 0.7, 0.8); love.graphics.print("Tamanho no jogo (1 tile = 32px):", bx, by - 20)
         love.graphics.setColor(1, 1, 1)
         checker(bx, by, bw, bh)
@@ -623,8 +682,8 @@ function SpriteEditor:draw()
 
     -- folha com a grade FIXA; a IMAGEM desliza por baixo (arraste p/ alinhar).
     if self.rec and lay then
-        local sx, sy = x1 + 400, 344
-        local maxW, maxH = w - sx - 30, 282
+        local sx, sy = x1 + 400, self.tab == "frames" and 244 or 398
+        local maxW, maxH = w - sx - 30, math.max(180, math.min(self.tab == "frames" and 520 or 282, h - sy - 86))
         local sc = math.min(maxW / self.rec.w, maxH / self.rec.h, 2)
         local dw, dh = self.rec.w * sc, self.rec.h * sc
         local stepx, stepy = (lay.fw + lay.spacingX) * sc, (lay.fh + lay.spacingY) * sc

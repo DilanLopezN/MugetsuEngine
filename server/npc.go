@@ -62,6 +62,8 @@ type MapNpc struct {
 	lastAttackMs int64
 	stunnedUntil int64    // ms; enquanto now < isto, o NPC perde o turno (IA pausada)
 	spellReadyMs [3]int64 // próximo instante (ms) em que cada slot de magia pode lançar
+	dmgDebuffPct int32    // % no dano do NPC vindo de debuff de Técnica Inata (negativo enfraquece)
+	debuffUntil  int64    // ms; validade do debuff acima
 	sawTarget    bool     // já disparou o OnSightScript p/ o alvo atual?
 	spawnX       int32
 	spawnY       int32

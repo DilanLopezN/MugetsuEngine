@@ -5,6 +5,7 @@ import "testing"
 func TestDoTDamagesNpcOverTime(t *testing.T) {
 	store := NewMemStore()
 	g := NewGame(NewWorld(store), store)
+	g.world.GetMap(1).Moral = 0 // combate roda em zona perigosa (default agora é seguro)
 	p := g.mkPlayer(t, 1, 5, 5, DirDown)
 	p.spells = []int32{8} // Senbon Envenenada (DamageHP + DoT)
 	p.mp = 100
@@ -34,6 +35,7 @@ func TestDoTDamagesNpcOverTime(t *testing.T) {
 func TestHoTHealsOverTime(t *testing.T) {
 	store := NewMemStore()
 	g := NewGame(NewWorld(store), store)
+	g.world.GetMap(1).Moral = 0 // combate roda em zona perigosa (default agora é seguro)
 	p := g.mkPlayer(t, 1, 5, 5, DirDown)
 	p.spells = []int32{9} // Regeneração (HealHP + HoT)
 	p.mp = 100

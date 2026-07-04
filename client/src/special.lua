@@ -1,5 +1,5 @@
--- Painel de Jutsus Especiais (tecla K): transformações (Modo Sábio/Bijuu),
--- invocações (pets) e dojutsu (Sharingan/Byakugan). Lista o que o player pode
+-- Painel de Técnicas Especiais (painel do personagem, tecla I): transformações (Modo Sábio/Bijuu),
+-- invocações (pets) e técnicas oculares (Sharingan/Byakugan). Lista o que o player pode
 -- usar e ativa com clique. Espelha server/transform.go, summon.go e dojutsu.go.
 
 local Special = {}
@@ -41,7 +41,7 @@ end
 local COLS = {
     { key = "transforms", kind = "transform", title = "Transformações", color = { 1, 0.8, 0.4 }, off = "Desativar trans." },
     { key = "summons",    kind = "summon",    title = "Invocações",     color = { 0.5, 0.9, 1 }, off = "Dispensar pet" },
-    { key = "dojutsus",   kind = "dojutsu",   title = "Dojutsu",        color = { 0.9, 0.5, 0.5 }, off = "Desativar dojutsu" },
+    { key = "dojutsus",   kind = "dojutsu",   title = "Técnica Ocular", color = { 0.9, 0.5, 0.5 }, off = "Desativar téc. ocular" },
 }
 
 function Special.new(api)
@@ -113,7 +113,7 @@ function Special:draw()
     love.graphics.rectangle("fill", x, y, pw, ph, 6, 6)
     love.graphics.setColor(0.9, 0.5, 0.9)
     love.graphics.rectangle("line", x, y, pw, ph, 6, 6)
-    love.graphics.print("JUTSUS ESPECIAIS  (K fecha)", x + 16, y + 12)
+    love.graphics.print("TÉCNICAS ESPECIAIS  (K fecha)", x + 16, y + 12)
 
     local mx, my = love.mouse.getPosition()
     for ci, col in ipairs(COLS) do
@@ -128,7 +128,7 @@ function Special:draw()
             love.graphics.setColor(0.95, 0.95, 1)
             love.graphics.print(d.name, cx + 8, ry + 3)
             love.graphics.setColor(0.6, 0.7, 0.9)
-            love.graphics.print(("Chakra %d   Lv %d"):format(d.mpCost or 0, d.reqLevel or 0), cx + 8, ry + 18)
+            love.graphics.print(("EA %d   Lv %d"):format(d.mpCost or 0, d.reqLevel or 0), cx + 8, ry + 18)
         end
         -- botão off da coluna
         love.graphics.setColor(0.4, 0.2, 0.2)

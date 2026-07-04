@@ -1,4 +1,4 @@
--- Hotbar de 12 slots (~picHotbar do frmMain): guarda ITENS e JUTSUS, persistido
+-- Hotbar de 12 slots (~picHotbar do frmMain): guarda ITENS e TÉCNICAS INATAS, persistido
 -- no servidor. Teclas 1-9,0,-,= acionam; clique aciona; arrastar um item do
 -- inventário atribui; clique-direito limpa. Substitui a antiga spellbar.
 
@@ -12,6 +12,7 @@ local N = 12
 
 -- tipos (== HotbarEmpty/Item/Spell do servidor)
 local T_EMPTY, T_ITEM, T_SPELL = 0, 1, 2
+local SPELL_TYPE_RETA = 5
 
 local Hotbar = {}
 Hotbar.__index = Hotbar
@@ -20,7 +21,8 @@ function Hotbar.new(api)
     local self = setmetatable({}, Hotbar)
     self.api = api    -- { use=fn(slot0), assign=fn(slot0,type,num) }
     self.slots = {}   -- [1..12] = { type, num }
-    self.cdUntil = {} -- [i] = tempo em que fica pronto (cooldown local de jutsu)
+    self.cdUntil = {} -- [i] = tempo em que fica pronto (cooldown local de técnica)
+    self.spells = {}  -- [spellNum] = dados aprendidos enviados pelo servidor
     for i = 1, N do self.slots[i] = { type = T_EMPTY, num = 0 } end
     return self
 end
@@ -29,13 +31,29 @@ function Hotbar:setSlots(list)
     for i = 1, N do self.slots[i] = list[i] or { type = T_EMPTY, num = 0 } end
 end
 
+function Hotbar:setSpells(list)
+    self.spells = {}
+    for _, s in ipairs(list or {}) do
+        if s.num and s.num > 0 then self.spells[s.num] = s end
+    end
+end
+
 function Hotbar:trigger(i)
     local s = self.slots[i]
     if not s or s.type == T_EMPTY then return false end
     local now = love.timer.getTime()
-    if self.cdUntil[i] and now < self.cdUntil[i] then return false end
+    local def = nil
+    local recastable = false
     if s.type == T_SPELL then
-        local def = SpellDB.get(s.num)
+        def = self.spells[s.num] or SpellDB.get(s.num)
+        -- flag "Recast TP" do editor: o aperto passa mesmo em cooldown, para o
+        -- servidor teleportar até o projétil em voo
+        recastable = def and def.type == SPELL_TYPE_RETA and (def.recastTele or 0) ~= 0
+    end
+    local onCd = self.cdUntil[i] and now < self.cdUntil[i]
+    if onCd and not recastable then return false end
+    if s.type == T_SPELL and not onCd then
+        -- recast (azul) não gasta cooldown no servidor; só inicia o CD local no cast inicial
         local cd = def and def.cdTime or 0
         if cd > 0 then self.cdUntil[i] = now + cd / 1000 end
     end
@@ -107,7 +125,7 @@ function Hotbar:draw()
         love.graphics.print(KEYS[i] or "", cx + 3, self.y + 1)
         local until_ = self.cdUntil[i]
         if until_ and now < until_ then
-            local def = SpellDB.get(s.num)
+            local def = self.spells[s.num] or SpellDB.get(s.num)
             local dur = math.max(0.01, (def and def.cdTime or 1000) / 1000)
             local ch = (CELL - 4) * math.min(1, (until_ - now) / dur)
             love.graphics.setColor(0, 0, 0, 0.6)
@@ -117,6 +135,19 @@ function Hotbar:draw()
         end
     end
     love.graphics.setColor(1, 1, 1)
+    -- tooltip do slot sob o mouse: técnica ganha o card GRANDE (ícone ampliado
+    -- + descrição); item continua no tooltip de texto
+    local mx, my = love.mouse.getPosition()
+    local hi = self:slotAt(mx, my)
+    if hi then
+        local TipInfo = require("src.tipinfo")
+        local s = self.slots[hi]
+        if s.type == T_SPELL and TipInfo.drawSpellCard(s.num, mx, my) then
+            return
+        end
+        local text = TipInfo.hotbar(s)
+        if text then require("src.widgets").tooltip(text, mx, my) end
+    end
 end
 
 -- mapeia tecla -> índice do slot (1..12) ou nil

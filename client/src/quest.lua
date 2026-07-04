@@ -14,7 +14,7 @@ local Quest = {
 Quest.TASK_NONE, Quest.TASK_KILL, Quest.TASK_GATHER, Quest.TASK_TALK, Quest.TASK_LEVEL = 0, 1, 2, 3, 4
 Quest.TASK_MAP, Quest.TASK_KILLPLAYER, Quest.TASK_SPELL = 5, 6, 7
 local TASK_NAMES = { [0] = "—", "Matar", "Coletar", "Falar com", "Atingir level",
-    "Ir ao mapa", "Matar jogadores", "Aprender jutsu" }
+    "Ir ao mapa", "Matar jogadores", "Aprender técnica inata" }
 
 function Quest.setDefs(list) Quest.defs = list or {} end
 function Quest.setLog(list) Quest.log = list or {} end
@@ -31,7 +31,7 @@ function Quest.taskLine(task, cur)
     elseif t == Quest.TASK_LEVEL then what = "Chegar ao level " .. amt
     elseif t == Quest.TASK_MAP then what = "Ir ao mapa #" .. tgt
     elseif t == Quest.TASK_KILLPLAYER then what = "Derrotar " .. amt .. " jogador(es)"
-    elseif t == Quest.TASK_SPELL then what = "Aprender jutsu #" .. tgt
+    elseif t == Quest.TASK_SPELL then what = "Aprender técnica inata #" .. tgt
     else what = TASK_NAMES[t] or "?" end
     return ("%s  (%d/%d)"):format(what, math.min(cur or 0, amt), amt)
 end

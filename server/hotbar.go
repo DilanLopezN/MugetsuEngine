@@ -2,7 +2,7 @@ package main
 
 // Hotbar de 12 slots com ITENS e SPELLS (fiel ao HotbarRec/picHotbar do NIP).
 // Persistida no Character; usada por tecla/clique. Substitui a antiga spellbar
-// (que só tinha jutsus): aqui o jogador arrasta itens ou jutsus para os slots.
+// (que só tinha técnicas): aqui o jogador arrasta itens ou técnicas para os slots.
 
 const MaxHotbar = 12
 
@@ -22,7 +22,7 @@ func (g *Game) initHotbar(p *Player, acc *Account) {
 		p.hotbar = acc.Char.Hotbar
 	}
 	// 1ª vez (hotbar vazio): popula com as spells já aprendidas, mantendo a UX
-	// antiga de "jutsus nas teclas numéricas".
+	// antiga de técnicas nas teclas numéricas.
 	empty := true
 	for i := 0; i < MaxHotbar; i++ {
 		if p.hotbar[i].Type != HotbarEmpty {
@@ -37,7 +37,7 @@ func (g *Game) initHotbar(p *Player, acc *Account) {
 	}
 }
 
-// hotbarChange atribui (ou limpa) um slot do hotbar (arraste do inventário/jutsus).
+// hotbarChange atribui (ou limpa) um slot do hotbar (arraste do inventário/técnicas).
 func (g *Game) hotbarChange(c *Client, slot int32, typ byte, num int32) {
 	p := g.byClient[c]
 	if p == nil || slot < 0 || int(slot) >= MaxHotbar {
@@ -78,7 +78,7 @@ func (g *Game) hotbarUse(c *Client, slot int32) {
 			g.castSpellNum(p, hs.Num, true)
 			return
 		}
-		p.send(actionMsg("Você não conhece esse jutsu.", p.x, p.y, colWhite))
+		p.send(actionMsg("Você não conhece essa técnica inata.", p.x, p.y, colWhite))
 	}
 }
 
@@ -92,8 +92,8 @@ func hotbarPacket(p *Player) []byte {
 	return frame(b)
 }
 
-// autoAddSpellToHotbar: ao aprender um jutsu, coloca no 1º slot livre (se ainda
-// não estiver), para manter a UX antiga de "jutsu nas teclas numéricas".
+// autoAddSpellToHotbar: ao aprender uma técnica inata, coloca no 1º slot livre
+// (se ainda não estiver), para manter a UX antiga nas teclas numéricas.
 func (p *Player) autoAddSpellToHotbar(num int32) bool {
 	for i := 0; i < MaxHotbar; i++ {
 		if p.hotbar[i].Type == HotbarSpell && p.hotbar[i].Num == num {

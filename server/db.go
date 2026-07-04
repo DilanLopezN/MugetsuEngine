@@ -69,6 +69,18 @@ CREATE TABLE IF NOT EXISTS dojutsus (
     num  INT PRIMARY KEY,
     data JSONB NOT NULL
 );
+CREATE TABLE IF NOT EXISTS weathers (
+    num  INT PRIMARY KEY,
+    data JSONB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS clans (
+    num  INT PRIMARY KEY,
+    data JSONB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS passives (
+    num  INT PRIMARY KEY,
+    data JSONB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS transforms (
     num  INT PRIMARY KEY,
     data JSONB NOT NULL
@@ -546,6 +558,108 @@ func (s *PgStore) SaveDojutsu(num int32, d *DojutsuDef) error {
 	}
 	_, err = s.pool.Exec(ctx,
 		`INSERT INTO dojutsus(num, data) VALUES($1,$2)
+		 ON CONFLICT (num) DO UPDATE SET data=EXCLUDED.data`, num, data)
+	return err
+}
+
+func (s *PgStore) LoadAllWeathers() (map[int32]*WeatherDef, error) {
+	ctx := context.Background()
+	rows, err := s.pool.Query(ctx, `SELECT num, data FROM weathers`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[int32]*WeatherDef)
+	for rows.Next() {
+		var num int32
+		var data []byte
+		if err := rows.Scan(&num, &data); err != nil {
+			continue
+		}
+		var d WeatherDef
+		if json.Unmarshal(data, &d) == nil {
+			out[num] = &d
+		}
+	}
+	return out, rows.Err()
+}
+
+func (s *PgStore) SaveWeather(num int32, d *WeatherDef) error {
+	ctx := context.Background()
+	data, err := json.Marshal(d)
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx,
+		`INSERT INTO weathers(num, data) VALUES($1,$2)
+		 ON CONFLICT (num) DO UPDATE SET data=EXCLUDED.data`, num, data)
+	return err
+}
+
+func (s *PgStore) LoadAllClans() (map[int32]*ClanDef, error) {
+	ctx := context.Background()
+	rows, err := s.pool.Query(ctx, `SELECT num, data FROM clans`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[int32]*ClanDef)
+	for rows.Next() {
+		var num int32
+		var data []byte
+		if err := rows.Scan(&num, &data); err != nil {
+			continue
+		}
+		var d ClanDef
+		if json.Unmarshal(data, &d) == nil {
+			out[num] = &d
+		}
+	}
+	return out, rows.Err()
+}
+
+func (s *PgStore) SaveClan(num int32, d *ClanDef) error {
+	ctx := context.Background()
+	data, err := json.Marshal(d)
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx,
+		`INSERT INTO clans(num, data) VALUES($1,$2)
+		 ON CONFLICT (num) DO UPDATE SET data=EXCLUDED.data`, num, data)
+	return err
+}
+
+func (s *PgStore) LoadAllPassives() (map[int32]*PassiveDef, error) {
+	ctx := context.Background()
+	rows, err := s.pool.Query(ctx, `SELECT num, data FROM passives`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[int32]*PassiveDef)
+	for rows.Next() {
+		var num int32
+		var data []byte
+		if err := rows.Scan(&num, &data); err != nil {
+			continue
+		}
+		var d PassiveDef
+		if json.Unmarshal(data, &d) == nil {
+			out[num] = &d
+		}
+	}
+	return out, rows.Err()
+}
+
+func (s *PgStore) SavePassive(num int32, d *PassiveDef) error {
+	ctx := context.Background()
+	data, err := json.Marshal(d)
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx,
+		`INSERT INTO passives(num, data) VALUES($1,$2)
 		 ON CONFLICT (num) DO UPDATE SET data=EXCLUDED.data`, num, data)
 	return err
 }

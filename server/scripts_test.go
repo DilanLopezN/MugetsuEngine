@@ -5,6 +5,7 @@ import "testing"
 func TestScriptHeal(t *testing.T) {
 	store := NewMemStore()
 	g := NewGame(NewWorld(store), store)
+	g.world.GetMap(1).Moral = 0 // combate roda em zona perigosa (default agora é seguro)
 	p := g.mkPlayer(t, 1, 5, 5, DirDown)
 	p.hp, p.mp = 10, 5
 
@@ -18,6 +19,7 @@ func TestScriptHeal(t *testing.T) {
 func TestScriptItem(t *testing.T) {
 	store := NewMemStore()
 	g := NewGame(NewWorld(store), store)
+	g.world.GetMap(1).Moral = 0 // combate roda em zona perigosa (default agora é seguro)
 	// item de script: ao usar, roda o script 2 (dá 100 Ryo) e consome
 	g.itemDefs[50] = &ItemDef{Num: 50, Name: "Pergaminho Mágico", Type: ItemTypeScript, Data1: 2, Data2: 0}
 	p := g.mkPlayer(t, 1, 5, 5, DirDown)
@@ -35,6 +37,7 @@ func TestScriptItem(t *testing.T) {
 func TestScriptTile(t *testing.T) {
 	store := NewMemStore()
 	g := NewGame(NewWorld(store), store)
+	g.world.GetMap(1).Moral = 0 // combate roda em zona perigosa (default agora é seguro)
 	m := g.world.GetMap(1)
 	m.Tiles[5][5].Type = AttrScript
 	m.Tiles[5][5].Data1 = 1 // cura total
@@ -50,6 +53,7 @@ func TestScriptTile(t *testing.T) {
 func TestScriptOnQuestComplete(t *testing.T) {
 	store := NewMemStore()
 	g := NewGame(NewWorld(store), store)
+	g.world.GetMap(1).Moral = 0 // combate roda em zona perigosa (default agora é seguro)
 	// quest simples (sem tarefas) com Script=1 (cura) ao concluir
 	d := &QuestDef{Num: 20, Name: "Bênção", GiverNpc: 1, ReqLevel: 1, Repeatable: 1, Script: 1}
 	g.questDefs[20] = d
@@ -67,15 +71,16 @@ func TestScriptOnQuestComplete(t *testing.T) {
 func TestScriptOnSpellCast(t *testing.T) {
 	store := NewMemStore()
 	g := NewGame(NewWorld(store), store)
-	// jutsu de script (tipo SCRIPT) com DomainScript=1 (cura total)
-	g.spellDefs[40] = &SpellDef{Num: 40, Name: "Jutsu Médico", Type: SpellTypeScript, DomainScript: 1, MPCost: 0}
+	g.world.GetMap(1).Moral = 0 // combate roda em zona perigosa (default agora é seguro)
+	// técnica inata de script (tipo SCRIPT) com DomainScript=1 (cura total)
+	g.spellDefs[40] = &SpellDef{Num: 40, Name: "Técnica Médica", Type: SpellTypeScript, DomainScript: 1, MPCost: 0}
 	p := g.mkPlayer(t, 1, 5, 5, DirDown)
 	p.spells = []int32{40}
 	p.mp, p.hp = 100, 1
 
 	g.castSpell(p.client, 0)
 	if p.hp != p.maxHp {
-		t.Fatalf("jutsu de script não rodou (sem cura): hp=%d", p.hp)
+		t.Fatalf("técnica inata de script não rodou (sem cura): hp=%d", p.hp)
 	}
 }
 

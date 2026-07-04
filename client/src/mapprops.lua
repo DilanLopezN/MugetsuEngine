@@ -2,6 +2,8 @@
 -- Nome, música, weather, moral, links N/S/L/O, bootmap/x/y, maxX/maxY.
 
 local W = require("src.widgets")
+local Weather = require("src.weather")
+local Picker = require("src.picker")
 
 local MapProps = {}
 MapProps.__index = MapProps
@@ -46,7 +48,18 @@ function MapProps:build()
 
     self.fMaxX = ui:field(x, y, FW, 24, "Max X (largura-1)", m.maxX, true)
     self.fMaxY = ui:field(x + 120, y, FW, 24, "Max Y (altura-1)", m.maxY, true)
-    self.fWeather = ui:field(x + 240, y, FW, 24, "Weather", m.weather, true)
+    self.weather = Weather.normalize(m.weather)
+    ui:label(x + 240, y - 18, "Clima")
+    self.bWeather = ui:button(x + 240, y, 170, 24, Weather.name(self.weather), function(b)
+        -- lista os climas embutidos + os CUSTOMIZADOS (editor de Clima) por nome
+        local opts = Weather.options()
+        local entries = {}
+        for i, o in ipairs(opts) do entries[i] = { num = o.kind, name = o.name } end
+        Picker.open("Clima do mapa", entries, function(kind)
+            self.weather = kind
+            b.label = Weather.name(kind)
+        end)
+    end, "Escolhe o clima do mapa: os embutidos e os criados no editor de Clima (INSERT → Clima)")
     y = y + 56
 
     ui:label(x, y - 18, "Links: Cima / Baixo / Esq / Dir")
@@ -61,13 +74,34 @@ function MapProps:build()
     self.fBootY = ui:field(x + 240, y, FW, 24, "Boot Y", m.bootY, true)
     y = y + 56
 
-    -- moral toggle
+    -- zona segura x perigosa (moral): toggle fácil. Seguro (1) = sem PvP e sem
+    -- uso de técnicas; Perigoso (0) = PvP e técnicas liberados. Padrão = seguro.
     self.moral = m.moral
-    self.bMoral = ui:button(x, y, 200, 28,
-        (self.moral == 1) and "Moral: Seguro (Safe)" or "Moral: Nenhum", function(b)
-            self.moral = (self.moral == 1) and 0 or 1
-            b.label = (self.moral == 1) and "Moral: Seguro (Safe)" or "Moral: Nenhum"
+    local function moralLabel(v) return (v == 1) and "Zona: SEGURA (sem PvP/técnicas)" or "Zona: PERIGOSA (PvP + técnicas)" end
+    self.bMoral = ui:button(x, y, 232, 28, moralLabel(self.moral), function(b)
+        self.moral = (self.moral == 1) and 0 or 1
+        b.label = moralLabel(self.moral)
+    end, "Zona SEGURA: ninguém pode atacar nem usar técnicas aqui. Zona PERIGOSA: libera PvP e técnicas. Mapas novos nascem SEGUROS.")
+    self.fBackground = ui:field(x + 240, y + 2, 148, 24, "Fundo (PNG)", m.background or "", false, false,
+        "PNG de alta qualidade desenhado ATRÁS dos tiles, esticado p/ cobrir o mapa todo. Clique em ... para escolher da pasta assets/backgrounds. Vazio = sem fundo")
+    ui:button(x + 392, y + 2, 28, 24, "...", function()
+        -- lista os arquivos de imagem da pasta assets/backgrounds
+        local entries = { { num = 0, name = "(nenhum)" } }
+        for _, fn in ipairs(love.filesystem.getDirectoryItems("assets/backgrounds")) do
+            local low = fn:lower()
+            if low:match("%.png$") or low:match("%.jpg$") or low:match("%.jpeg$") then
+                entries[#entries + 1] = { num = #entries, name = fn }
+            end
+        end
+        Picker.open("Fundo do mapa (assets/backgrounds)", entries, function(num)
+            for _, e in ipairs(entries) do
+                if e.num == num then
+                    self.fBackground.value = (num == 0) and "" or e.name
+                    break
+                end
+            end
         end)
+    end, "Escolher o PNG de fundo da pasta assets/backgrounds")
     y = y + 50
 
     ui:button(self.x + pw - 220, self.y + ph - 44, 90, 30, "Cancelar", function()
@@ -82,7 +116,8 @@ function MapProps:apply()
     local m = self.map
     m.name = self.fName.value
     m.music = self.fMusic.value
-    m.weather = W.num(self.fWeather, 0)
+    m.background = self.fBackground.value
+    m.weather = self.weather
     m.up = W.num(self.fUp, 0)
     m.down = W.num(self.fDown, 0)
     m.left = W.num(self.fLeft, 0)

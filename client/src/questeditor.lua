@@ -15,7 +15,7 @@ local LW = 230
 local ROW = 22
 
 local TASK_NAMES = { [0] = "Nenhuma", "Matar NPC", "Coletar item", "Falar c/ NPC", "Atingir level",
-    "Ir ao mapa", "Matar jogadores", "Aprender jutsu" }
+    "Ir ao mapa", "Matar jogadores", "Aprender técnica inata" }
 
 local QuestEditor = {}
 QuestEditor.__index = QuestEditor
@@ -84,7 +84,7 @@ function QuestEditor:buildUI()
         Picker.openItems(function(n) self.fRItem.value = tostring(n) end)
     end)
     self.fRItemQty = num(x1, 456, "Item qtd", d.rewardItemQty)
-    self.fRSpell = num(x1 + 130, 456, "Spell #", d.rewardSpell)
+    self.fRSpell = num(x1 + 130, 456, "Técnica #", d.rewardSpell)
     ui:button(x1 + 232, 456, 26, 22, "...", function()
         Picker.openSpells(function(n) self.fRSpell.value = tostring(n) end)
     end)

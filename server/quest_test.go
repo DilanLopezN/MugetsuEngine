@@ -86,7 +86,7 @@ func TestQuestGatherConsumesItems(t *testing.T) {
 	}
 }
 
-// novos tipos de tarefa (auditoria E): ir ao mapa, matar jogador, aprender jutsu.
+// novos tipos de tarefa (auditoria E): ir ao mapa, matar jogador, aprender técnica inata.
 func TestQuestNewTaskTypes(t *testing.T) {
 	store := NewMemStore()
 	g := NewGame(NewWorld(store), store)
@@ -106,18 +106,18 @@ func TestQuestNewTaskTypes(t *testing.T) {
 		t.Fatalf("ReachMap não completou ao chegar no mapa 2: %v", qm.Kills)
 	}
 
-	// --- LearnSpell: aprender o jutsu 1 ---
+	// --- LearnSpell: aprender a técnica inata 1 ---
 	ds := &QuestDef{Num: 11, Name: "Estudo", GiverNpc: 1, ReqLevel: 1, Repeatable: 1}
 	ds.Tasks[0] = QuestTask{Type: QuestTaskLearnSpell, Target: 1, Amount: 1}
 	g.questDefs[11] = ds
 	g.startQuest(p.client, 11)
 	qs := p.findQuest(11)
 	if g.questComplete(p, ds, qs) {
-		t.Fatal("LearnSpell não devia completar sem o jutsu")
+		t.Fatal("LearnSpell não devia completar sem a técnica inata")
 	}
 	p.spells = append(p.spells, 1)
 	if !g.questComplete(p, ds, qs) {
-		t.Fatal("LearnSpell não completou após aprender o jutsu 1")
+		t.Fatal("LearnSpell não completou após aprender a técnica inata 1")
 	}
 
 	// --- KillPlayer: matar 2 jogadores ---

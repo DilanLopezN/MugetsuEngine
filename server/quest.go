@@ -19,7 +19,7 @@ const (
 	QuestTaskReachLevel = 4 // atingir o level alvo
 	QuestTaskReachMap   = 5 // chegar ao mapa alvo (Target = nº do mapa)
 	QuestTaskKillPlayer = 6 // matar N jogadores em PvP (Target ignorado = qualquer)
-	QuestTaskLearnSpell = 7 // aprender o jutsu alvo (Target = nº da spell)
+	QuestTaskLearnSpell = 7 // aprender a técnica inata alvo (Target = nº da spell)
 )
 
 type QuestTask struct {
@@ -262,7 +262,7 @@ func (g *Game) taskCurrent(p *Player, d *QuestDef, qp *QuestProgress, i int) int
 	return 0
 }
 
-// hasSpell: o player já aprendeu o jutsu num?
+// hasSpell: o player já aprendeu a técnica inata num?
 func (p *Player) hasSpell(num int32) bool {
 	for _, s := range p.spells {
 		if s == num {

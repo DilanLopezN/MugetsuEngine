@@ -9,6 +9,7 @@ type AnimationDef struct {
 	Num       int32    `json:"num"`
 	Name      string   `json:"name"`
 	Sound     string   `json:"sound"`
+	Scale     int32    `json:"scale"` // escala global em % (100 = 1x)
 	Sprite    [2]int32 `json:"sprite"`
 	Frames    [2]int32 `json:"frames"`
 	LoopCount [2]int32 `json:"loopCount"`
@@ -42,7 +43,7 @@ func defaultAnimationDefs() map[int32]*AnimationDef {
 		1: {Num: 1, Name: "Explosão de Fogo", Sprite: [2]int32{100, 0}, Frames: [2]int32{4, 0}, LoopCount: [2]int32{1, 0}, LoopTime: [2]int32{70, 0}},
 		2: {Num: 2, Name: "Cura", Sprite: [2]int32{50, 0}, Frames: [2]int32{4, 0}, LoopCount: [2]int32{1, 0}, LoopTime: [2]int32{90, 0}},
 		3: {Num: 3, Name: "Impacto", Sprite: [2]int32{30, 0}, Frames: [2]int32{4, 0}, LoopCount: [2]int32{1, 0}, LoopTime: [2]int32{55, 0}},
-		4: {Num: 4, Name: "Selo de Chakra", Sprite: [2]int32{70, 0}, Frames: [2]int32{4, 0}, LoopCount: [2]int32{1, 0}, LoopTime: [2]int32{80, 0}},
+		4: {Num: 4, Name: "Selo de EA", Sprite: [2]int32{70, 0}, Frames: [2]int32{4, 0}, LoopCount: [2]int32{1, 0}, LoopTime: [2]int32{80, 0}},
 		5: {Num: 5, Name: "Aura", Sprite: [2]int32{10, 0}, Frames: [2]int32{4, 0}, LoopCount: [2]int32{2, 0}, LoopTime: [2]int32{90, 0}},
 	}
 }
@@ -52,6 +53,7 @@ func writeAnimationDef(b *Buffer, d *AnimationDef) {
 	b.WriteInt32(d.Num)
 	b.WriteString(d.Name)
 	b.WriteString(d.Sound)
+	b.WriteInt32(clampAnimScale(d.Scale))
 	for i := 0; i < 2; i++ {
 		b.WriteInt32(d.Sprite[i])
 		b.WriteInt32(d.Frames[i])
@@ -77,6 +79,7 @@ func readAnimationDef(b *Buffer) *AnimationDef {
 	d.Num = b.ReadInt32()
 	d.Name = b.ReadString()
 	d.Sound = b.ReadString()
+	d.Scale = clampAnimScale(b.ReadInt32())
 	for i := 0; i < 2; i++ {
 		d.Sprite[i] = b.ReadInt32()
 		d.Frames[i] = b.ReadInt32()
@@ -98,6 +101,19 @@ func readAnimationDef(b *Buffer) *AnimationDef {
 		}
 	}
 	return d
+}
+
+func clampAnimScale(scale int32) int32 {
+	if scale <= 0 {
+		return 100
+	}
+	if scale < 10 {
+		return 10
+	}
+	if scale > 500 {
+		return 500
+	}
+	return scale
 }
 
 // catálogo completo (editor + playback no cliente)

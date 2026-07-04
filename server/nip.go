@@ -1,6 +1,6 @@
 package main
 
-// Sistemas específicos do NIP (Naruto): identidade do ninja (vila, rank,
+// Sistemas específicos do NIP/Jujutsu: identidade do personagem (vila, rank,
 // elementos), PvP/PK, VIP, ranking (tops) e comandos de admin. Fiel ao
 // modGameLogic.bas (GetVilaName/GetElementName/Rank) e ao admin do VB6.
 
@@ -10,18 +10,30 @@ import "strconv"
 var vilaNames = []string{"Vila da Chuva", "Konoha", "Suna", "Mizu", "Tsuchi", "Kumo"}
 var elementNames = []string{"Nenhum", "Katon (Fogo)", "Fuuton (Vento)", "Suiton (Água)", "Doton (Terra)", "Raiton (Trovão)"}
 
-// Ranks ninja (1..8). Índice 0 = sem rank ainda (tratado como Estudante).
-var rankNames = []string{"Nenhum", "Estudante", "Genin", "Chunin", "Jounin", "Anbu", "Sannin", "Kage", "Desertor"}
+// Ranks de feiticeiro. Índice 0 = sem rank ainda (tratado como Grau 4).
+var rankNames = []string{"Nenhum", "Feiticeiro Grau 4", "Feiticeiro Grau 3", "Feiticeiro Semi-Grau 2",
+	"Feiticeiro Grau 2", "Feiticeiro Semi-Grau 1", "Feiticeiro Grau 1",
+	"Feiticeiro Grau Especial 1", "Feiticeiro Grau Especial"}
 
 const (
-	RankEstudante = 1
-	RankGenin     = 2
-	RankChunin    = 3
-	RankJounin    = 4
-	RankAnbu      = 5
-	RankSannin    = 6
-	RankKage      = 7
-	RankDesertor  = 8
+	RankGrau4         = 1
+	RankGrau3         = 2
+	RankSemiGrau2     = 3
+	RankGrau2         = 4
+	RankSemiGrau1     = 5
+	RankGrau1         = 6
+	RankGrauEspecial1 = 7
+	RankGrauEspecial  = 8
+
+	// aliases antigos mantidos para compatibilidade com testes, saves e comandos.
+	RankEstudante = RankGrau4
+	RankGenin     = RankGrau3
+	RankChunin    = RankSemiGrau2
+	RankJounin    = RankGrau2
+	RankAnbu      = RankSemiGrau1
+	RankSannin    = RankGrau1
+	RankKage      = RankGrauEspecial1
+	RankDesertor  = RankGrauEspecial
 )
 
 func vilaName(v byte) string {
@@ -60,34 +72,33 @@ func rankName(r byte) string {
 	if int(r) < len(rankNames) {
 		return rankNames[r]
 	}
-	return "Estudante"
+	return "Feiticeiro Grau 4"
 }
 
-// rankForLevel: progressão automática de rank por level (Estudante..Sannin).
-// Kage e Desertor são manuais (admin/eventos), então não entram aqui.
+// rankForLevel: progressão automática de rank a cada 100 níveis.
 func rankForLevel(level int32) byte {
 	switch {
+	case level >= 700:
+		return RankGrauEspecial
+	case level >= 600:
+		return RankGrauEspecial1
+	case level >= 500:
+		return RankGrau1
+	case level >= 400:
+		return RankSemiGrau1
+	case level >= 300:
+		return RankGrau2
 	case level >= 200:
-		return RankSannin
+		return RankSemiGrau2
 	case level >= 100:
-		return RankAnbu
-	case level >= 50:
-		return RankJounin
-	case level >= 25:
-		return RankChunin
-	case level >= 10:
-		return RankGenin
+		return RankGrau3
 	default:
-		return RankEstudante
+		return RankGrau4
 	}
 }
 
-// applyRank sobe o rank pelo level, sem rebaixar Kage/Desertor (manuais) nem
-// reduzir um rank já maior. Retorna true se mudou.
+// applyRank sobe o rank pelo level sem reduzir um rank já maior. Retorna true se mudou.
 func (p *Player) applyRank() bool {
-	if p.rank == RankKage || p.rank == RankDesertor {
-		return false
-	}
 	want := rankForLevel(p.level)
 	if want > p.rank {
 		p.rank = want
@@ -251,14 +262,14 @@ func (g *Game) damagePlayerPvP(attacker, target *Player, dmg int32, color int32)
 }
 
 // damagePlayerBySpell: dano de magia em PvP. Como o npcSpellDamage, a magia
-// ignora METADE da armadura do alvo (jutsu fura defesa física). A morte conta
+// ignora METADE da armadura do alvo (técnica fura defesa física). A morte conta
 // como abate de PvP (win/loss + respawn na vila), igual ao melee. Retorna true
 // só quando o golpe acertou e o alvo continua vivo (libera stun/push em cima).
 func (g *Game) damagePlayerBySpell(attacker, target *Player, power int32, color int32) bool {
 	if target.godMode {
 		return false
 	}
-	if g.playerDodges(target) { // Kawarimi (dojutsu): negou o jutsu
+	if g.playerDodges(target) { // Kawarimi (técnica ocular): negou a técnica
 		return false
 	}
 	if target.blockHit() {

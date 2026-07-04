@@ -8,6 +8,7 @@ import "testing"
 func TestRequireDomainByMap(t *testing.T) {
 	store := NewMemStore()
 	g := NewGame(NewWorld(store), store)
+	for mm := int32(1); mm <= 12; mm++ { g.world.GetMap(mm).Moral = 0 } // arenas/combate = zona perigosa
 
 	// magia de domínio 90: o "mapa do domínio" é o 7 (def.Map)
 	g.spellDefs[90] = &SpellDef{Num: 90, Name: "Domínio X", Type: SpellTypeDomain, Map: 7}
@@ -37,7 +38,9 @@ func TestRequireDomainByMap(t *testing.T) {
 func TestDomainMapDamageReduction(t *testing.T) {
 	store := NewMemStore()
 	g := NewGame(NewWorld(store), store)
+	for mm := int32(1); mm <= 12; mm++ { g.world.GetMap(mm).Moral = 0 } // arenas/combate = zona perigosa
 	g.spellDefs[90] = &SpellDef{Num: 90, Name: "Domínio Simples", Type: SpellTypeDomain, Map: 7, DomainDmgReduce: 45}
+	g.rebuildSpellIndexes() // testes injetam defs direto: reconstrói os índices de combate
 
 	a := g.mkPlayer(t, 1, 5, 5, DirDown)
 	b := g.mkPlayer(t, 2, 6, 6, DirUp)
@@ -65,6 +68,7 @@ func TestDomainMapDamageReduction(t *testing.T) {
 func TestActiveSimpleDomainDamageReduction(t *testing.T) {
 	store := NewMemStore()
 	g := NewGame(NewWorld(store), store)
+	for mm := int32(1); mm <= 12; mm++ { g.world.GetMap(mm).Moral = 0 } // arenas/combate = zona perigosa
 	g.spellDefs[90] = &SpellDef{
 		Num: 90, Name: "Domínio Simples", Type: SpellTypeDomain,
 		DomainDur: 8000, AoE: 3, DomainPlace: 1, DomainDmgReduce: 45,
@@ -82,9 +86,37 @@ func TestActiveSimpleDomainDamageReduction(t *testing.T) {
 	}
 }
 
+func TestRecastDomainMapKeepsOriginalReturnPoint(t *testing.T) {
+	store := NewMemStore()
+	g := NewGame(NewWorld(store), store)
+	for mm := int32(1); mm <= 12; mm++ { g.world.GetMap(mm).Moral = 0 } // arenas/combate = zona perigosa
+	def := &SpellDef{
+		Num: 90, Name: "Domínio X", Type: SpellTypeDomain,
+		Map: 7, X: 2, Y: 3, DomainTeleMode: 1, DomainDur: 5000, DomainTickMs: 1000,
+	}
+	g.spellDefs[90] = def
+
+	p := g.mkPlayer(t, 1, 5, 6, DirDown)
+	g.activateDomain(p, def)
+	if p.mapNum != 7 {
+		t.Fatalf("primeiro domínio deveria teleportar para o mapa 7, veio %d", p.mapNum)
+	}
+
+	g.activateDomain(p, def)
+	if p.domain == nil || p.domain.originMap != 1 || p.domain.originX != 5 || p.domain.originY != 6 {
+		t.Fatalf("recast sobrescreveu origem: %+v", p.domain)
+	}
+
+	g.domainTick(p.domain.endsAtMs)
+	if p.mapNum != 1 || p.x != 5 || p.y != 6 {
+		t.Fatalf("domínio deveria retornar à origem 1,5,6; veio mapa=%d x=%d y=%d", p.mapNum, p.x, p.y)
+	}
+}
+
 func TestDomainSimplesSeed(t *testing.T) {
 	store := NewMemStore()
 	g := NewGame(NewWorld(store), store)
+	for mm := int32(1); mm <= 12; mm++ { g.world.GetMap(mm).Moral = 0 } // arenas/combate = zona perigosa
 	d := g.spellDefs[10]
 	if d == nil || d.Name != "Domínio Simples" || d.Type != SpellTypeDomain || d.DomainDmgReduce != 45 || d.AoE != 3 {
 		t.Fatalf("spell Domínio Simples não foi semeada corretamente: %+v", d)
@@ -95,6 +127,7 @@ func TestDomainSimplesSeed(t *testing.T) {
 func TestCanCastInDomain(t *testing.T) {
 	store := NewMemStore()
 	g := NewGame(NewWorld(store), store)
+	for mm := int32(1); mm <= 12; mm++ { g.world.GetMap(mm).Moral = 0 } // arenas/combate = zona perigosa
 	g.spellDefs[90] = &SpellDef{Num: 90, Name: "Dom", Type: SpellTypeDomain, Map: 7}
 	p := g.mkPlayer(t, 1, 5, 5, DirDown)
 

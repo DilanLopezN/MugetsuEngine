@@ -14,18 +14,18 @@ func TestDojutsuDodge(t *testing.T) {
 
 	g.doDojutsu(b.client, 1) // ativa Sharingan
 	if b.dojutsu != 1 {
-		t.Fatalf("dojutsu não ativou")
+		t.Fatalf("técnica ocular não ativou")
 	}
 	g.attack(a.client) // a bate em b -> deve esquivar (Kawarimi)
 	if b.hp != 100 {
-		t.Fatalf("dojutsu 100%% não esquivou: hp=%d", b.hp)
+		t.Fatalf("técnica ocular 100%% não esquivou: hp=%d", b.hp)
 	}
 
 	g.doDojutsu(b.client, 0) // desativa
 	a.lastAttack = 0
 	g.attack(a.client)
 	if b.hp >= 100 {
-		t.Fatalf("sem dojutsu deveria levar dano: hp=%d", b.hp)
+		t.Fatalf("sem técnica ocular deveria levar dano: hp=%d", b.hp)
 	}
 }
 
@@ -36,12 +36,12 @@ func TestDojutsuExpires(t *testing.T) {
 	p.level, p.mp = 20, 100
 	g.doDojutsu(p.client, 1)
 	if p.dojutsu == 0 {
-		t.Fatalf("dojutsu não ativou")
+		t.Fatalf("técnica ocular não ativou")
 	}
 	p.dojutsuUntil = nowMs() - 1 // força expiração
 	g.dojutsuTick(nowMs())
 	if p.dojutsu != 0 {
-		t.Fatalf("dojutsu não expirou no tick")
+		t.Fatalf("técnica ocular não expirou no tick")
 	}
 }
 
@@ -114,6 +114,6 @@ func TestDojutsuDefRoundTripIncludesBoostFields(t *testing.T) {
 		got.DodgePct != want.DodgePct || got.ReflectPct != want.ReflectPct ||
 		got.Anim != want.Anim || got.CDTimeMs != want.CDTimeMs ||
 		got.BoostKind != want.BoostKind || got.BoostAmount != want.BoostAmount {
-		t.Fatalf("round-trip dojutsu divergente: got=%+v want=%+v", got, want)
+		t.Fatalf("round-trip técnica ocular divergente: got=%+v want=%+v", got, want)
 	}
 }

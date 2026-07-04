@@ -5,6 +5,7 @@ import "testing"
 func TestSpellRequiresActiveDomain(t *testing.T) {
 	store := NewMemStore()
 	g := NewGame(NewWorld(store), store)
+	g.world.GetMap(1).Moral = 0 // combate roda em zona perigosa (default agora é seguro)
 	p := g.mkPlayer(t, 1, 5, 5, DirDown)
 	p.mp = 100
 	p.spells = []int32{90}
@@ -39,6 +40,7 @@ func TestSpellRequiresActiveDomain(t *testing.T) {
 func TestDashSpellMovesByRangeAndStopsAtCollision(t *testing.T) {
 	store := NewMemStore()
 	g := NewGame(NewWorld(store), store)
+	g.world.GetMap(1).Moral = 0 // combate roda em zona perigosa (default agora é seguro)
 	p := g.mkPlayer(t, 1, 5, 5, DirRight)
 	p.mp = 100
 	p.spells = []int32{91}
@@ -59,6 +61,7 @@ func TestDashSpellMovesByRangeAndStopsAtCollision(t *testing.T) {
 func TestSpellCanActivateSpecials(t *testing.T) {
 	store := NewMemStore()
 	g := NewGame(NewWorld(store), store)
+	g.world.GetMap(1).Moral = 0 // combate roda em zona perigosa (default agora é seguro)
 	p := g.mkPlayer(t, 1, 5, 5, DirDown)
 	p.level = 20
 	p.mp = 100
@@ -77,10 +80,10 @@ func TestSpellCanActivateSpecials(t *testing.T) {
 		t.Fatalf("spell de invocação não criou pet")
 	}
 
-	g.spellDefs[94] = &SpellDef{Num: 94, Name: "Olhos", Type: SpellTypeDojutsu, PetNum: 1, MPCost: 0}
+	g.spellDefs[94] = &SpellDef{Num: 94, Name: "Olhos", Type: SpellTypeInata, PetNum: 1, MPCost: 0}
 	p.spells = []int32{94}
 	g.castSpell(p.client, 0)
 	if p.dojutsu != 1 {
-		t.Fatalf("spell de dojutsu não ativou: %d", p.dojutsu)
+		t.Fatalf("spell de técnica ocular não ativou: %d", p.dojutsu)
 	}
 }

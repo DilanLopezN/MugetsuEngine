@@ -17,6 +17,7 @@ type StatusEffect struct {
 	perTick  int32   // quantia por tick (sempre positiva)
 	isHeal   bool
 	isMP     bool  // true = afeta MP (chakra); false = HP
+	isEAR    bool  // true = afeta EAR; tem prioridade sobre isMP
 	anim     int32 // animação por tick (opcional)
 	interval int32
 	nextMs   int64
@@ -37,7 +38,8 @@ func (g *Game) applyDoTNpc(source *Player, mapNum int32, n *MapNpc, def *SpellDe
 	}
 	now := nowMs()
 	g.addEffect(&StatusEffect{targetN: n, mapNum: mapNum, source: source, perTick: perTick,
-		isMP: def.Type == SpellTypeDamageMP, anim: def.SpellAnim, interval: def.Interval,
+		isMP: def.Type == SpellTypeDamageMP, isEAR: def.Type == SpellTypeDamageEar,
+		anim: def.SpellAnim, interval: def.Interval,
 		nextMs: now + int64(def.Interval), endMs: now + int64(def.Duration)})
 }
 
@@ -48,7 +50,8 @@ func (g *Game) applyDoTPlayer(source, target *Player, def *SpellDef, perTick int
 	}
 	now := nowMs()
 	g.addEffect(&StatusEffect{targetP: target, mapNum: target.mapNum, source: source, perTick: perTick,
-		isMP: def.Type == SpellTypeDamageMP, anim: def.SpellAnim, interval: def.Interval,
+		isMP: def.Type == SpellTypeDamageMP, isEAR: def.Type == SpellTypeDamageEar,
+		anim: def.SpellAnim, interval: def.Interval,
 		nextMs: now + int64(def.Interval), endMs: now + int64(def.Duration)})
 }
 
@@ -59,7 +62,8 @@ func (g *Game) applyHoT(target *Player, def *SpellDef, perTick int32) {
 	}
 	now := nowMs()
 	g.addEffect(&StatusEffect{targetP: target, mapNum: target.mapNum, perTick: perTick,
-		isHeal: true, isMP: def.Type == SpellTypeHealMP, anim: def.SpellAnim, interval: def.Interval,
+		isHeal: true, isMP: def.Type == SpellTypeHealMP, isEAR: def.Type == SpellTypeHealEar,
+		anim: def.SpellAnim, interval: def.Interval,
 		nextMs: now + int64(def.Interval), endMs: now + int64(def.Duration)})
 }
 
@@ -87,12 +91,18 @@ func (g *Game) applyEffectTick(e *StatusEffect) {
 	}
 	if e.isHeal {
 		p := e.targetP
-		if e.isMP {
+		if e.isEAR {
+			p.ear += e.perTick
+			if p.ear > p.maxEar {
+				p.ear = p.maxEar
+			}
+			g.toMap(p.mapNum, actionMsg("+"+strconv.Itoa(int(e.perTick))+" EAR", p.x, p.y, colWhite), nil)
+		} else if e.isMP {
 			p.mp += e.perTick
 			if p.mp > p.maxMp {
 				p.mp = p.maxMp
 			}
-			g.toMap(p.mapNum, actionMsg("+"+strconv.Itoa(int(e.perTick))+" chakra", p.x, p.y, colCyan), nil)
+			g.toMap(p.mapNum, actionMsg("+"+strconv.Itoa(int(e.perTick))+" EA", p.x, p.y, colCyan), nil)
 		} else {
 			p.hp += e.perTick
 			if p.hp > p.maxHp {
@@ -112,6 +122,30 @@ func (g *Game) applyEffectTick(e *StatusEffect) {
 	if e.targetP != nil {
 		t := e.targetP
 		if t.godMode {
+			return
+		}
+		if e.isEAR { // DoT de "Dano EAR": drena a energia reversa do alvo, não a vida
+			drain := e.perTick
+			if drain > t.ear {
+				drain = t.ear
+			}
+			if drain > 0 {
+				t.ear -= drain
+				g.toMap(t.mapNum, actionMsg("-"+strconv.Itoa(int(drain))+" EAR", t.x, t.y, colWhite), nil)
+				t.send(vitalsPacket(t))
+			}
+			return
+		}
+		if e.isMP { // DoT de "Dano EA": drena o chakra do alvo, não a vida
+			drain := e.perTick
+			if drain > t.mp {
+				drain = t.mp
+			}
+			if drain > 0 {
+				t.mp -= drain
+				g.toMap(t.mapNum, actionMsg("-"+strconv.Itoa(int(drain))+" EA", t.x, t.y, colCyan), nil)
+				t.send(vitalsPacket(t))
+			}
 			return
 		}
 		dmg := g.reduceIncoming(t, e.perTick) // redução do mapa de domínio

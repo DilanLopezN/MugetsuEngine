@@ -4,6 +4,7 @@
 local Skin = require("src.skin")
 local SpellDB = require("src.spelldb")
 local SpellGfx = require("src.spellgfx")
+local Utf8 = require("src.utf8safe")
 
 local SkillTree = {}
 SkillTree.__index = SkillTree
@@ -13,9 +14,9 @@ local HEAD_H = 24
 
 local TYPE_NAMES = {
     [0] = "Dano HP",
-    [1] = "Dano MP",
+    [1] = "Dano EA",
     [2] = "Cura HP",
-    [3] = "Cura MP",
+    [3] = "Cura EA",
     [4] = "Warp",
     [5] = "Reta",
     [6] = "Script",
@@ -24,7 +25,7 @@ local TYPE_NAMES = {
     [9] = "Dominio",
     [10] = "Dash",
     [11] = "Transformacao",
-    [12] = "Dojutsu",
+    [12] = "Técnica Ocular",
 }
 
 local function inside(mx, my, x, y, w, h)
@@ -32,11 +33,17 @@ local function inside(mx, my, x, y, w, h)
 end
 
 local function clipped(text, maxW)
-    text = tostring(text or "")
+    text = Utf8.clean(tostring(text or ""))
     local font = love.graphics.getFont()
-    if font:getWidth(text) <= maxW then return text end
-    while #text > 0 and font:getWidth(text .. "...") > maxW do
-        text = text:sub(1, #text - 1)
+    local function width(s)
+        local ok, w = pcall(function() return font:getWidth(s) end)
+        if ok then return w end
+        text = text:gsub("[\128-\255]", "")
+        return font:getWidth(text)
+    end
+    if width(text) <= maxW then return text end
+    while text ~= "" and width(text .. "...") > maxW do
+        text = Utf8.backspace(text)
     end
     return text .. "..."
 end
@@ -80,15 +87,23 @@ end
 
 function SkillTree:spells()
     local out, seen = {}, {}
-    for num, d in pairs(SpellDB.defs or {}) do
-        if d and d.name and d.name ~= "" then
-            out[#out + 1] = d
-            seen[num] = true
+    for _, s in ipairs(self.knownList) do
+        if s.num and s.num > 0 then
+            local base = SpellDB.get(s.num) or {}
+            out[#out + 1] = {
+                num = s.num,
+                name = s.name or base.name,
+                icon = s.icon or base.icon,
+                mpCost = s.mpCost or base.mpCost,
+                cdTime = s.cdTime or base.cdTime,
+                type = s.type or base.type,
+            }
+            seen[s.num] = true
         end
     end
-    for _, s in ipairs(self.knownList) do
-        if s.num and not seen[s.num] then
-            out[#out + 1] = s
+    for num, d in pairs(SpellDB.defs or {}) do
+        if not seen[num] and d and d.name and d.name ~= "" then
+            out[#out + 1] = d
         end
     end
     table.sort(out, function(a, b)
@@ -199,7 +214,7 @@ function SkillTree:draw(drag)
         love.graphics.setColor(0.94, 0.95, 1, hidden and 0.45 or 1)
         love.graphics.print(clipped(d.name or SpellDB.name(d.num), rw - 130), rx + 44, ry + 6)
         love.graphics.setColor(0.62, 0.68, 0.84, hidden and 0.45 or 1)
-        love.graphics.print(("#%d  MP %d  CD %.1fs"):format(d.num or 0, d.mpCost or 0, (d.cdTime or 0) / 1000), rx + 44, ry + 23)
+        love.graphics.print(("#%d  EA %d  CD %.1fs"):format(d.num or 0, d.mpCost or 0, (d.cdTime or 0) / 1000), rx + 44, ry + 23)
         love.graphics.setColor(self.known[d.num] and 0.55 or 0.95, self.known[d.num] and 0.95 or 0.7, self.known[d.num] and 0.58 or 0.35, hidden and 0.45 or 1)
         love.graphics.print(self.known[d.num] and "OK" or "TEST", rx + rw - 44, ry + 15)
 

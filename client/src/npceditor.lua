@@ -109,7 +109,10 @@ function NpcEditor:buildUI()
 
     self.fName = ui:field(x1, 70, 250, 24, "Nome", d.name or "")
     self.fSay  = ui:field(x1, 126, 250, 24, "Fala ao atacar", d.attackSay or "")
-    self.fSound = ui:field(x1, 182, 250, 24, "Som (arquivo)", d.sound or "")
+    self.fSound = ui:field(x1, 182, 208, 24, "Som (arquivo)", d.sound or "")
+    ui:button(x1 + 216, 182, 34, 24, "♪", function()
+        Picker.openSounds(function(name) self.fSound.value = name; self.dirty = true end)
+    end, "Escolher um som da pasta assets/sound")
 
     local function num(px, yy, label, val)
         return ui:field(px, yy, 90, 22, label, val or 0, true)
@@ -308,7 +311,7 @@ function NpcEditor:draw()
     love.graphics.setColor(1, 1, 1)
 
     self.ui:draw()
-    -- nome do item de drop + nomes dos jutsus escolhidos
+    -- nome do item de drop + nomes das técnicas escolhidas
     if self.fDropItem then
         love.graphics.setColor(0.7, 0.9, 0.7)
         love.graphics.print(ItemDB.name(W.num(self.fDropItem, 0)), LW + 320, 346)

@@ -3,6 +3,7 @@
 
 local Gfx = require("src.gfx")
 local Sprite = require("src.sprite")
+local Look = require("src.look")
 local MapData = require("src.mapdata")
 local ItemDB = require("src.itemdb")
 
@@ -121,6 +122,10 @@ function Player:update(dt, map, inputDir)
         -- player local usa WALK_SPEED (predição); entidades do servidor (NPCs e
         -- outros players) deslizam na cadência medida do servidor.
         local speed = self.serverStepTime and (TILE / self.serverStepTime) or WALK_SPEED
+        -- aura Mugen: desacelerado pelo servidor (S_SLOWED), anda mais devagar
+        if self.slowPct and self.slowPct > 0 then
+            speed = speed * 100 / (100 + self.slowPct)
+        end
         local step = speed * dt
         if self.xOffset > 0 then self.xOffset = math.max(0, self.xOffset - step) end
         if self.xOffset < 0 then self.xOffset = math.min(0, self.xOffset + step) end
@@ -156,7 +161,10 @@ function Player:pixelX() return self.x * TILE + self.xOffset + TILE / 2 end
 function Player:pixelY() return self.y * TILE + self.yOffset + TILE / 2 end
 
 function Player:draw()
-    local rec = self:rec()
+    -- aparência composta (criação de personagem): a base tingida + camadas
+    -- assumem o lugar da sheet numérica enquanto o sprite é o "não transformado"
+    local lk = Look.active(self)
+    local rec = lk and Look.sheet("base", lk.base) or self:rec()
     if not rec then
         -- fallback: quadrado
         love.graphics.setColor(0.2, 0.8, 1)
@@ -166,7 +174,8 @@ function Player:draw()
         return
     end
     local attacking = love.timer.getTime() < (self.attackUntil or 0)
-    local quad, layout, col, row = Sprite.quad(rec, self.dir, self.moving, attacking, self.animTime, self.sprite)
+    local quad, layout, col, row = Sprite.quad(rec, self.dir, self.moving, attacking,
+        self.animTime, lk and nil or self.sprite)
     if not quad then return end
     local scale = layout.scale
     -- âncora: centrado no tile, pés no fundo do tile (vale p/ qualquer tamanho)
@@ -180,9 +189,25 @@ function Player:draw()
     local sx = flip and -scale or scale
     local drawX = flip and (px + dw) or px
 
-    Gfx.useKey(rec)
-    love.graphics.draw(rec.image, quad, drawX, py, 0, sx, scale)
-    Gfx.clear()
+    -- indicador de desaceleração (aura Mugen): anel azulado pulsante sob os pés
+    if self.slowPct and self.slowPct > 0 then
+        local pulse = 0.5 + 0.5 * math.sin(love.timer.getTime() * 6)
+        love.graphics.setLineWidth(2)
+        love.graphics.setColor(0.3, 0.55, 1, 0.3 + 0.4 * pulse)
+        love.graphics.ellipse("line", footX, footYb - 3, 15 + pulse * 3, 7 + pulse * 1.5)
+        love.graphics.setColor(0.55, 0.75, 1, 0.5)
+        love.graphics.ellipse("fill", footX, footYb - 3, 15 + pulse * 3, 7 + pulse * 1.5)
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.setLineWidth(1)
+    end
+
+    if lk then
+        Look.drawFrame(lk, col, row, scale, footX, footYb, flip)
+    else
+        Gfx.useKey(rec)
+        love.graphics.draw(rec.image, quad, drawX, py, 0, sx, scale)
+        Gfx.clear()
+    end
 
     -- paperdoll: equipamento por cima, no MESMO frame/direção e na MESMA escala
     -- do personagem (pra alinhar), recortado no grid próprio do paperdoll.

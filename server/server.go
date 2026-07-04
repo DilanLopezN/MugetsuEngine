@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"io"
 	"net"
+	"sync"
 )
 
 const maxPacket = 10 * 1024 * 1024
@@ -18,6 +19,52 @@ const (
 	maxPacketsPerSec = 300
 	maxBytesPerSec   = 4 * 1024 * 1024
 )
+
+// ---- limite de conexões por IP (anti-abuso; MUGETSU_MAX_PER_IP, 0 = sem limite) ----
+
+var maxConnsPerIP = envInt("MUGETSU_MAX_PER_IP", 4)
+
+type ipLimiter struct {
+	mu     sync.Mutex
+	counts map[string]int
+}
+
+var ipLimit = &ipLimiter{counts: make(map[string]int)}
+
+func ipOf(conn net.Conn) string {
+	host, _, err := net.SplitHostPort(conn.RemoteAddr().String())
+	if err != nil {
+		return conn.RemoteAddr().String()
+	}
+	return host
+}
+
+// acquire: true se o IP ainda tem vaga (e reserva); false = recusar a conexão.
+func (l *ipLimiter) acquire(ip string) bool {
+	if maxConnsPerIP <= 0 {
+		return true
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.counts[ip] >= maxConnsPerIP {
+		return false
+	}
+	l.counts[ip]++
+	return true
+}
+
+func (l *ipLimiter) release(ip string) {
+	if maxConnsPerIP <= 0 {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.counts[ip] <= 1 {
+		delete(l.counts, ip)
+	} else {
+		l.counts[ip]--
+	}
+}
 
 func ListenAndServe(addr string, game *Game) error {
 	ln, err := net.Listen("tcp", addr)
@@ -31,10 +78,17 @@ func ListenAndServe(addr string, game *Game) error {
 			logf("accept: %v", err)
 			continue
 		}
+		ip := ipOf(conn)
+		if !ipLimit.acquire(ip) { // IP no teto de conexões: recusa na porta
+			logf("conexão recusada (limite por IP): %s", ip)
+			_ = conn.Close()
+			continue
+		}
 		if tcp, ok := conn.(*net.TCPConn); ok {
 			tcp.SetNoDelay(true)
 		}
 		c := newClient(conn)
+		c.ip = ip
 		go c.writePump()
 		go readLoop(c, game)
 	}
@@ -42,6 +96,9 @@ func ListenAndServe(addr string, game *Game) error {
 
 func readLoop(c *Client, game *Game) {
 	defer game.post(command{kind: cLeave, c: c})
+	if c.ip != "" {
+		defer ipLimit.release(c.ip) // libera a vaga do IP quando a conexão morre
+	}
 
 	header := make([]byte, 4)
 	winStart := nowMs() // início da janela de rate limit
@@ -97,9 +154,7 @@ func dispatch(c *Client, game *Game, msg []byte) bool {
 	case C_WARP_MAP:
 		game.post(command{kind: cWarpMap, c: c, mapNum: b.ReadInt32()})
 	case C_SAVE_MAP:
-		// parseia o mapa AQUI (fora do loop do jogo) e passa pronto
-		num, m := ReadMap(b)
-		game.post(command{kind: cSaveMap, c: c, mapNum: num, mapData: m})
+		game.post(command{kind: cSaveMap, c: c, raw: msg[4:]})
 	case C_NEW_ACCOUNT:
 		if !checkClientVersion(c, b.ReadInt32()) {
 			return false
@@ -112,8 +167,13 @@ func dispatch(c *Client, game *Game, msg []byte) bool {
 		}
 		game.post(command{kind: cLogin, c: c, login: b.ReadString(), pass: b.ReadString()})
 	case C_ADD_CHAR:
-		game.post(command{kind: cAddChar, c: c, name: b.ReadString(),
-			sex: b.ReadByte(), class: b.ReadInt32(), sprite: b.ReadInt32(), vila: b.ReadByte()})
+		cmd := command{kind: cAddChar, c: c, name: b.ReadString(),
+			sex: b.ReadByte(), class: b.ReadInt32(), sprite: b.ReadInt32(), vila: b.ReadByte()}
+		if b.ReadByte() != 0 { // aparência em camadas (criação nova; 0 = só sprite)
+			cmd.look = &CharLook{Base: b.ReadString(), Tone: b.ReadInt32(),
+				Hair: b.ReadString(), Eyes: b.ReadString(), Clothes: b.ReadString()}
+		}
+		game.post(cmd)
 	case C_USE_CHAR:
 		game.post(command{kind: cUseChar, c: c})
 	case C_ATTACK:
@@ -249,12 +309,30 @@ func dispatch(c *Client, game *Game, msg []byte) bool {
 		game.post(command{kind: cReqClasses, c: c})
 	case C_SAVE_CLASS:
 		game.post(command{kind: cSaveClass, c: c, classDef: readClassDef(b)})
+	case C_REQUEST_CLANS:
+		game.post(command{kind: cReqClans, c: c})
+	case C_SAVE_CLAN:
+		game.post(command{kind: cSaveClan, c: c, clanDef: readClanDef(b)})
 	case C_DUEL:
 		game.post(command{kind: cDuel, c: c, eqSlot: b.ReadByte(), invSlot: b.ReadInt32()})
 	case C_REQUEST_DOJUTSUS:
 		game.post(command{kind: cReqDojutsus, c: c})
 	case C_SAVE_DOJUTSU:
 		game.post(command{kind: cSaveDojutsu, c: c, dojutsuDef: readDojutsuDef(b)})
+	case C_REQUEST_WEATHERS:
+		game.post(command{kind: cReqWeathers, c: c})
+	case C_SAVE_WEATHER:
+		game.post(command{kind: cSaveWeather, c: c, weatherDef: readWeatherDef(b)})
+	case C_TARGET:
+		game.post(command{kind: cTarget, c: c, invSlot: b.ReadInt32()})
+	case C_REQUEST_PASSIVES:
+		game.post(command{kind: cReqPassives, c: c})
+	case C_SAVE_PASSIVE:
+		game.post(command{kind: cSavePassive, c: c, passiveDef: readPassiveDef(b)})
+	case C_ALLOC_PASSIVE:
+		game.post(command{kind: cAllocPassive, c: c, invSlot: b.ReadInt32(), amount: b.ReadInt32()})
+	case C_RESET_PASSIVES:
+		game.post(command{kind: cResetPassives, c: c})
 	default:
 		// id desconhecido: ignora
 	}

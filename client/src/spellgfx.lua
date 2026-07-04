@@ -10,6 +10,14 @@ function SpellGfx.rec(num)
     return Gfx.load(SpellGfx.dir .. num)
 end
 
+function SpellGfx.invalidate(num)
+    if not num or num <= 0 then return end
+    for _, ext in ipairs(Gfx.extensions) do
+        Gfx.invalidate(SpellGfx.dir .. num .. ext)
+    end
+    Gfx.invalidate(SpellGfx.dir .. num)
+end
+
 -- desenha o ícone num quadrado size x size em (x,y). Retorna true se desenhou.
 function SpellGfx.draw(num, x, y, size)
     local rec = SpellGfx.rec(num)

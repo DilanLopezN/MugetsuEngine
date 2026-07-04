@@ -1,21 +1,28 @@
--- Sistemas NIP no cliente: nomes (vila/elemento/rank), ficha do próprio player
+-- Sistemas NIP/Jujutsu no cliente: nomes (vila/elemento/rank), ficha do próprio player
 -- (S_CHAR_INFO) e o painel de Ranking (S_TOPS). Espelha o server/nip.go.
 
 local Nip = {}
 
--- nomes fiéis ao GetVilaName/GetElementName/Rank do VB6
-Nip.vilas = { [0] = "Vila da Chuva", "Konoha", "Suna", "Mizu", "Tsuchi", "Kumo" }
+-- o byte "vila" agora referencia um CLÃ do catálogo (ClanDB). Mantemos o nome do
+-- campo por compat de wire/persistência, mas o nome exibido vem do catálogo de clãs.
+local ClanDB = require("src.clandb")
 Nip.elements = { [0] = "Nenhum", "Katon (Fogo)", "Fuuton (Vento)", "Suiton (Água)", "Doton (Terra)", "Raiton (Trovão)" }
-Nip.ranks = { [0] = "—", "Estudante", "Genin", "Chunin", "Jounin", "Anbu", "Sannin", "Kage", "Desertor" }
+Nip.ranks = { [0] = "-", "Feiticeiro Grau 4", "Feiticeiro Grau 3", "Feiticeiro Semi-Grau 2",
+    "Feiticeiro Grau 2", "Feiticeiro Semi-Grau 1", "Feiticeiro Grau 1",
+    "Feiticeiro Grau Especial 1", "Feiticeiro Grau Especial" }
+Nip.rankShort = { [0] = "-", "G4", "G3", "Semi G2", "G2", "Semi G1", "G1", "Esp 1", "Especial" }
 Nip.access = { [0] = "Jogador", [2] = "Monitor", [3] = "Mapper", [4] = "Developer", [5] = "Creator" }
 -- orgs fixas (índices fiéis ao server/org.go)
 Nip.orgs = { [1] = "Polícia de Konoha", [2] = "Hospital", [3] = "Taka", [4] = "Akatsuki",
     [6] = "Anbu Raiz", [7] = "Sete Espadachins", [8] = "Doze Guardiões",
     [12] = "Free", [13] = "Esquadrão", [14] = "Renegados" }
 
-function Nip.vilaName(v) return Nip.vilas[v] or "Nenhuma" end
+-- nome do clã (antiga "vila"): vem do catálogo carregado no login.
+function Nip.vilaName(v) return ClanDB.name(v) end
+Nip.clanName = Nip.vilaName
 function Nip.elementName(e) return Nip.elements[e] or "Nenhum" end
-function Nip.rankName(r) return Nip.ranks[r] or "Estudante" end
+function Nip.rankName(r) return Nip.ranks[r] or "Feiticeiro Grau 4" end
+function Nip.shortRankName(r) return Nip.rankShort[r] or "G4" end
 function Nip.accessName(a) return Nip.access[a] or ("Acesso " .. tostring(a)) end
 function Nip.orgName(o) return Nip.orgs[o] or "Nenhuma" end
 
@@ -106,7 +113,7 @@ function Tops:draw()
     end
     local colName = Tops.TABS[self.kind + 1] and Tops.TABS[self.kind + 1].col or "Pts"
     love.graphics.setColor(0.6, 0.6, 0.7)
-    love.graphics.print(("%-3s %-16s %-5s %-6s %s"):format("#", "Nome", colName, "Vila", "Rank"), x + 16, y + 68)
+    love.graphics.print(("%-3s %-16s %-5s %-6s %s"):format("#", "Nome", colName, "Clã", "Rank"), x + 16, y + 68)
     love.graphics.line(x + 14, y + 84, x + pw - 14, y + 84)
     for i, e in ipairs(self.entries) do
         local ry = y + 88 + (i - 1) * 17
@@ -116,7 +123,7 @@ function Tops:draw()
         elseif i == 3 then love.graphics.setColor(0.8, 0.55, 0.3)
         else love.graphics.setColor(0.85, 0.85, 0.9) end
         local line = ("%-3d %-16s %-5d %-6s %s"):format(i, (e.name or ""):sub(1, 16),
-            e.score or 0, Nip.vilaName(e.vila), Nip.rankName(e.rank))
+            e.score or 0, Nip.vilaName(e.vila), Nip.shortRankName(e.rank))
         love.graphics.print(line, x + 16, ry)
     end
     love.graphics.setColor(0.5, 0.5, 0.6)

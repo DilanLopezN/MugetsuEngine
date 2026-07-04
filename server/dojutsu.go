@@ -1,6 +1,6 @@
 package main
 
-// Dojutsu (Sharingan/Byakugan): habilidade ativável que liga um modo ocular
+// Técnica ocular (Sharingan/Byakugan): habilidade ativável que liga um modo ocular
 // temporário. Enquanto ativo dá ESQUIVA (Kawarimi: chance de substituir e negar
 // o golpe) e, em alguns, REFLEXÃO (parte do dano físico volta ao atacante).
 // Buff temporário (não persiste); catálogo padrão em memória (sem editor ainda).
@@ -115,17 +115,18 @@ func (g *Game) activateDojutsu(p *Player, num int32, charge bool) {
 	if d == nil || d.Name == "" {
 		return
 	}
-	if p.level < d.ReqLevel {
+	// ReqLevel só no caminho do painel (charge): spell/test-mode já validaram
+	if charge && p.level < d.ReqLevel {
 		p.send(alertPacket("Level insuficiente para " + d.Name + "."))
 		return
 	}
 	now := nowMs()
 	if charge && now < p.dojutsuCD {
-		p.send(actionMsg("Dojutsu recarregando...", p.x, p.y, colWhite))
+		p.send(actionMsg("Técnica ocular recarregando...", p.x, p.y, colWhite))
 		return
 	}
 	if charge && p.mp < d.MPCost {
-		p.send(actionMsg("Chakra insuficiente!", p.x, p.y, colRed))
+		p.send(actionMsg("EA insuficiente!", p.x, p.y, colRed))
 		return
 	}
 	if charge {
@@ -157,7 +158,7 @@ func (g *Game) endDojutsu(p *Player, notify bool) {
 	g.recalcVitals(p) // remove boost de maxHP/maxMP
 	g.sendStats(p)    // remove boost de atributo do HUD
 	if notify {
-		p.send(actionMsg("Dojutsu desativado.", p.x, p.y, colCyan))
+		p.send(actionMsg("Técnica ocular desativada.", p.x, p.y, colCyan))
 	}
 }
 

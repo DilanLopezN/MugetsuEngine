@@ -206,17 +206,17 @@ func (g *Game) useItem(c *Client, slot int32) {
 		g.equipItem(c, slot)
 		return
 	}
-	// pergaminho de jutsu: aprende a spell e consome
+	// pergaminho de técnica inata: aprende a spell e consome
 	if def.Type == ItemTypeSpell {
 		if def.CastSpell > 0 && g.learnSpell(p, def.CastSpell) {
 			g.takeItem(p, slot, 1)
-			name := "jutsu"
+			name := "técnica inata"
 			if sd := g.spellDefs[def.CastSpell]; sd != nil {
 				name = sd.Name
 			}
 			p.send(actionMsg("Aprendeu "+name+"!", p.x, p.y, colGreen))
 		} else {
-			p.send(actionMsg("Você já conhece este jutsu.", p.x, p.y, colWhite))
+			p.send(actionMsg("Você já conhece esta técnica inata.", p.x, p.y, colWhite))
 		}
 		return
 	}

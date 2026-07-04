@@ -37,7 +37,7 @@ func (g *Game) onStepTile(p *Player, depth int) bool {
 			if p.mp > p.maxMp {
 				p.mp = p.maxMp
 			}
-			g.toMap(p.mapNum, actionMsg("+"+strconv.Itoa(int(amt))+" chakra", p.x, p.y, colCyan), nil)
+			g.toMap(p.mapNum, actionMsg("+"+strconv.Itoa(int(amt))+" EA", p.x, p.y, colCyan), nil)
 		} else { // 1 = HP (padrão)
 			p.hp += amt
 			if p.hp > p.maxHp {

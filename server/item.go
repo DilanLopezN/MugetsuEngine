@@ -66,7 +66,7 @@ func defaultItemDefs() map[int32]*ItemDef {
 		// Escudos (pouco usados em Naruto, mas mantemos o sistema)
 		6: {Num: 6, Name: "Protetor de Braço", Desc: "Protetor de braço. Def +4.", Pic: 6, Type: ItemTypeShield, Data2: 4, Price: 25, LevelReq: 2, AddStat: [5]byte{0, 2, 0, 0, 0}},
 		// Consumíveis extras
-		7: {Num: 7, Name: "Poção de Chakra", Desc: "Recupera 30 de MP.", Pic: 7, Type: ItemTypeConsume, AddMP: 30, Price: 20},
+		7: {Num: 7, Name: "Poção de EA", Desc: "Recupera 30 de Energia Amaldiçoada.", Pic: 7, Type: ItemTypeConsume, AddMP: 30, Price: 20},
 		8: {Num: 8, Name: "Pílula Ninja", Desc: "Aumenta EXP em 30.", Pic: 8, Type: ItemTypeConsume, AddEXP: 30, Price: 15},
 		// Coleta & craft
 		9:  {Num: 9, Name: "Madeira", Desc: "Tronco coletado de árvores. Matéria-prima.", Pic: 3, Type: ItemTypeNone, Price: 2},

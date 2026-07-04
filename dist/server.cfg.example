@@ -1,0 +1,3 @@
+# Copie para "server.cfg" ao lado do executável/AppImage do jogo.
+host=127.0.0.1
+port=7777

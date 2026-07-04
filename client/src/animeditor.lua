@@ -6,6 +6,7 @@
 local W = require("src.widgets")
 local Skin = require("src.skin")
 local Anim = require("src.anim")
+local Picker = require("src.picker")
 
 local MAX = 255
 local LW = 230
@@ -18,7 +19,7 @@ AnimEditor.__index = AnimEditor
 function AnimEditor.readDef(b)
     local d = { sprite = {}, frames = {}, loopCount = {}, loopTime = {}, holdFrame = {}, holdMs = {},
         offsetX = {}, offsetY = {}, spacing = {} }
-    d.num = b:readInt32(); d.name = b:readString(); d.sound = b:readString()
+    d.num = b:readInt32(); d.name = b:readString(); d.sound = b:readString(); d.scale = b:readInt32()
     for i = 1, 2 do
         d.sprite[i] = b:readInt32(); d.frames[i] = b:readInt32()
         d.loopCount[i] = b:readInt32(); d.loopTime[i] = b:readInt32()
@@ -37,7 +38,7 @@ function AnimEditor.readDef(b)
 end
 
 function AnimEditor.writeDef(b, d)
-    b:writeInt32(d.num); b:writeString(d.name or ""); b:writeString(d.sound or "")
+    b:writeInt32(d.num); b:writeString(d.name or ""); b:writeString(d.sound or ""); b:writeInt32(d.scale or 100)
     for i = 1, 2 do
         b:writeInt32((d.sprite and d.sprite[i]) or 0); b:writeInt32((d.frames and d.frames[i]) or 0)
         b:writeInt32((d.loopCount and d.loopCount[i]) or 0); b:writeInt32((d.loopTime and d.loopTime[i]) or 0)
@@ -107,9 +108,13 @@ function AnimEditor:buildUI()
     ui:button(x1 + 230, 8, 30, 24, "<<", function() self:select(self.selected - 1) end)
     ui:button(x1 + 264, 8, 30, 24, ">>", function() self:select(self.selected + 1) end)
     self.fName = ui:field(x1, 64, 280, 24, "Nome", d.name or "")
-    self.fSound = ui:field(x1 + 300, 64, 200, 24, "Som (arquivo)", d.sound or "")
+    self.fSound = ui:field(x1 + 300, 64, 150, 24, "Som (arquivo)", d.sound or "")
+    ui:button(x1 + 454, 64, 34, 24, "♪", function()
+        Picker.openSounds(function(name) self.fSound.value = name end)
+    end, "Escolher um som da pasta assets/sound")
+    self.cScale = self:numCtl(ui, x1 + 510, 64, "Escala %", d.scale or 100, 10, 10)
     -- modo de arraste da tira: tira inteira (offset) ou 1 quadro (reposicionar)
-    self.bDragMode = ui:button(x1 + 520, 64, 200, 24,
+    self.bDragMode = ui:button(x1 + 640, 64, 200, 24,
         self.dragMode == "frame" and ("Arrastar: quadro (%d,%d)"):format(self.selLayer - 1, self.selFrame) or "Arrastar: tira inteira",
         function(bt)
             self.dragMode = (self.dragMode == "frame") and "strip" or "frame"
@@ -143,7 +148,7 @@ end
 function AnimEditor:gather()
     local function v(t, l) return W.num(t[l], 0) end
     return {
-        num = self.selected, name = self.fName.value, sound = self.fSound.value,
+        num = self.selected, name = self.fName.value, sound = self.fSound.value, scale = W.num(self.cScale, 100),
         sprite = { v(self.cSprite, 1), v(self.cSprite, 2) },
         frames = { v(self.cFrames, 1), v(self.cFrames, 2) },
         loopCount = { v(self.cLoops, 1), v(self.cLoops, 2) },
@@ -167,7 +172,7 @@ function AnimEditor:save()
 end
 
 function AnimEditor:clearAnim()
-    local d = { num = self.selected, name = "", sprite = {}, frames = {}, loopCount = {}, loopTime = {} }
+    local d = { num = self.selected, name = "", scale = 100, sprite = {}, frames = {}, loopCount = {}, loopTime = {} }
     self.defs[self.selected] = d
     Anim.defs[self.selected] = d
     self.api.saveAnim(d)
@@ -364,6 +369,7 @@ function AnimEditor:draw()
     love.graphics.setColor(0.6, 0.6, 0.75)
     love.graphics.print("Frames = qtd de quadros  |  ms/frame = velocidade  |  Trava frame + Trava após ms = congela no quadro (0-based)  |  INSERT/ESC volta", x1, h - 44)
     love.graphics.setColor(1, 1, 1)
+    Picker.draw() -- seletor de som por cima do editor
 end
 
 return AnimEditor

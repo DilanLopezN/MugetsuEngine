@@ -119,18 +119,21 @@ func (g *Game) activateTransform(p *Player, num int32, charge bool) {
 	if d == nil || d.Name == "" {
 		return
 	}
-	if p.level < d.ReqLevel {
+	// ReqLevel só no caminho do painel (charge): o caminho de SPELL já validou
+	// level/aprendizado no cast — e o test-mode de dev/convidado pula de propósito
+	if charge && p.level < d.ReqLevel {
 		p.send(alertPacket("Level insuficiente para " + d.Name + "."))
 		return
 	}
 	if charge && p.mp < d.MPCost {
-		p.send(actionMsg("Chakra insuficiente!", p.x, p.y, colRed))
+		p.send(actionMsg("EA insuficiente!", p.x, p.y, colRed))
 		return
 	}
 	if charge {
 		p.mp -= d.MPCost
 	}
-	if p.transform == 0 {
+	// snapshot só quando nenhum outro (catálogo ou buff de spell) já guardou a base
+	if p.baseSprite == 0 {
 		p.baseSprite = p.sprite
 	}
 	p.transform = num
@@ -158,8 +161,12 @@ func (g *Game) endTransform(p *Player, notify bool) {
 		return
 	}
 	p.transform = 0
-	if p.baseSprite > 0 {
-		p.sprite = p.baseSprite
+	// só restaura se nenhuma transformação por spell segue ativa (ela restaura no fim dela)
+	if !p.hasSpriteBuff() {
+		if p.baseSprite > 0 {
+			p.sprite = p.baseSprite
+		}
+		p.baseSprite = 0
 	}
 	if notify {
 		p.send(actionMsg("Transformação acabou.", p.x, p.y, colCyan))

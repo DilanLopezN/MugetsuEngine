@@ -12,7 +12,7 @@ local EDITORS = {
     { id = "map", label = "Mapa" },
     { id = "item", label = "Item" },
     { id = "npc", label = "NPC" },
-    { id = "spell", label = "Magia/Jutsu" },
+    { id = "spell", label = "Técnica Inata" },
     { id = "shop", label = "Loja" },
     { id = "resource", label = "Recurso" },
     { id = "craftedit", label = "Craft (receitas)" },
@@ -20,6 +20,10 @@ local EDITORS = {
     { id = "sprite", label = "Sprite (Chara)" },
     { id = "quest", label = "Quest/Missão" },
     { id = "class", label = "Classe" },
+    { id = "clan", label = "Clã" },
+    { id = "passive", label = "Passivas" },
+    { id = "weather", label = "Clima" },
+    { id = "aihelp", label = "AI Help" },
 }
 
 function AdminMenu.new(onPick, onWarp, onSetSprite, getSprite)

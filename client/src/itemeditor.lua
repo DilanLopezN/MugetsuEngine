@@ -4,6 +4,8 @@
 
 local W = require("src.widgets")
 local Skin = require("src.skin")
+local ItemGfx = require("src.itemgfx")
+local Picker = require("src.picker")
 
 local MAX = 255
 local LW = 230  -- largura da lista
@@ -103,61 +105,79 @@ end
 function ItemEditor:buildUI()
     local d = self.defs[self.selected] or { num = self.selected }
     self.cur = { type = d.type or 0, rarity = d.rarity or 0, bindType = d.bindType or 0 }
-    self.pic = nil -- segue o pic do def até ser ciclado
     self.dirty = false
     local ui = W.newManager(); self.ui = ui
     local x1, x2 = LW + 30, LW + 360
 
-    ui:button(x1 + 230, 8, 30, 24, "<<", function() self:select(self.selected - 1) end)
-    ui:button(x1 + 264, 8, 30, 24, ">>", function() self:select(self.selected + 1) end)
+    ui:button(x1 + 230, 8, 30, 24, "<<", function() self:select(self.selected - 1) end, "Item anterior")
+    ui:button(x1 + 264, 8, 30, 24, ">>", function() self:select(self.selected + 1) end, "Próximo item")
 
-    self.fName = ui:field(x1, 70, 280, 24, "Nome", d.name or "")
-    self.fDesc = ui:field(x1, 126, 280, 24, "Descrição", d.desc or "")
-    self.fSound = ui:field(x1, 182, 280, 24, "Som (arquivo)", d.sound or "")
+    self.fName = ui:field(x1, 70, 280, 24, "Nome", d.name or "", false, false,
+        "Nome do item (aparece no jogo e nos seletores)")
+    self.fDesc = ui:field(x1, 126, 280, 24, "Descrição", d.desc or "", false, false,
+        "Texto de ajuda mostrado ao jogador")
+    self.fSound = ui:field(x1, 182, 232, 24, "Som (arquivo)", d.sound or "", false, false,
+        "Som tocado ao usar/equipar. Clique em ♪ para escolher da pasta de sons")
+    ui:button(x1 + 240, 182, 40, 24, "♪", function()
+        Picker.openSounds(function(name) self.fSound.value = name; self.dirty = true end)
+    end, "Escolher um som da pasta assets/sound")
 
-    local function num(px, yy, label, val)
-        return ui:field(px, yy, 90, 22, label, val or 0, true)
+    local function num(px, yy, label, val, tip)
+        return ui:field(px, yy, 90, 22, label, val or 0, true, false, tip)
     end
     local y = 240
-    self.fPrice = num(x1, y, "Preço", d.price);     self.fLevelReq = num(x1 + 130, y, "Level req", d.levelReq); y = y + 52
-    self.fClassReq = num(x1, y, "Classe req", d.classReq); self.fPic2 = nil
-    self.fAddHp = num(x1 + 130, y, "+HP", d.addHp);  y = y + 52
-    self.fAddMp = num(x1, y, "+MP", d.addMp);        self.fAddExp = num(x1 + 130, y, "+EXP", d.addExp); y = y + 52
+    self.fPrice = num(x1, y, "Preço", d.price, "Preço base de compra/venda")
+    self.fLevelReq = num(x1 + 130, y, "Level req", d.levelReq, "Level mínimo para usar/equipar"); y = y + 52
+    self.fClassReq = num(x1, y, "Classe req", d.classReq, "Classe exigida (0 = qualquer)")
+    self.fAddHp = num(x1 + 130, y, "+HP", d.addHp, "Bônus de HP máximo ao equipar"); y = y + 52
+    self.fAddMp = num(x1, y, "+EA", d.addMp, "Bônus de EA máxima ao equipar")
+    self.fAddExp = num(x1 + 130, y, "+EXP", d.addExp, "EXP concedida ao usar (consumível)"); y = y + 52
     -- stats de bônus (Add_Stat)
     local as = d.addStat or {}
-    self.fStr = num(x1, y, "+Str", as[1]); self.fEnd = num(x1 + 130, y, "+End", as[2]); y = y + 52
-    self.fInt = num(x1, y, "+Int", as[3]); self.fAgi = num(x1 + 130, y, "+Agi", as[4]); y = y + 52
-    self.fWill = num(x1, y, "+Will", as[5])
+    self.fStr = num(x1, y, "+Str", as[1], "Bônus de Força ao equipar")
+    self.fEnd = num(x1 + 130, y, "+End", as[2], "Bônus de Endurance ao equipar"); y = y + 52
+    self.fInt = num(x1, y, "+Int", as[3], "Bônus de Inteligência ao equipar")
+    self.fAgi = num(x1 + 130, y, "+Agi", as[4], "Bônus de Agilidade ao equipar"); y = y + 52
+    self.fWill = num(x1, y, "+Will", as[5], "Bônus de Vontade ao equipar")
 
     -- coluna 2: tipo / pic / data1-3 / raridade / bind
-    ui:button(x2, 86, 26, 24, "<", function() self:cycleType(-1) end)
-    ui:button(x2 + 224, 86, 26, 24, ">", function() self:cycleType(1) end)
-    ui:button(x2, 142, 26, 24, "<", function() self:cyclePic(-1) end)
-    ui:button(x2 + 224, 142, 26, 24, ">", function() self:cyclePic(1) end)
+    ui:button(x2, 86, 26, 24, "<", function() self:cycleType(-1) end, "Tipo anterior")
+    ui:button(x2 + 224, 86, 26, 24, ">", function() self:cycleType(1) end, "Próximo tipo de item")
+    -- pic/ícone: setas + campo numérico (digite p/ pular) + preview desenhado no draw
+    ui:button(x2, 150, 26, 24, "<", function() self:cyclePic(-1) end, "Ícone anterior")
+    ui:button(x2 + 224, 150, 26, 24, ">", function() self:cyclePic(1) end, "Próximo ícone")
+    self.fPic = ui:field(x2 + 32, 150, 70, 24, nil, d.pic or 0, true, false,
+        "Digite o número do ícone para pular direto (assets/items/N)")
 
-    self.fData1 = num(x2, 220, "Data1", d.data1)
-    self.fData2 = num(x2 + 130, 220, "Data2", d.data2)
-    self.fData3 = num(x2, 272, "Data3", d.data3)
-    self.fHanded = num(x2 + 130, 272, "Mãos (1/2)", d.handed)
+    self.fData1 = num(x2, 220, "Data1", d.data1, "Valor 1 — significado depende do tipo (veja a dica)")
+    self.fData2 = num(x2 + 130, 220, "Data2", d.data2, "Valor 2 — significado depende do tipo")
+    self.fData3 = num(x2, 272, "Data3", d.data3, "Valor 3 — significado depende do tipo")
+    self.fHanded = num(x2 + 130, 272, "Mãos (1/2)", d.handed, "Arma: 1 = uma mão, 2 = duas mãos")
 
-    ui:button(x2, 360, 26, 24, "<", function() self:cycleRarity(-1) end)
-    ui:button(x2 + 224, 360, 26, 24, ">", function() self:cycleRarity(1) end)
-    ui:button(x2, 416, 26, 24, "<", function() self:cycleBind(-1) end)
-    ui:button(x2 + 224, 416, 26, 24, ">", function() self:cycleBind(1) end)
+    ui:button(x2, 360, 26, 24, "<", function() self:cycleRarity(-1) end, "Raridade anterior")
+    ui:button(x2 + 224, 360, 26, 24, ">", function() self:cycleRarity(1) end, "Próxima raridade")
+    ui:button(x2, 416, 26, 24, "<", function() self:cycleBind(-1) end, "Vínculo anterior")
+    ui:button(x2 + 224, 416, 26, 24, ">", function() self:cycleBind(1) end, "Próximo tipo de vínculo")
 
-    ui:button(x2, 620, 120, 32, "SALVAR", function() self:save() end)
-    ui:button(x2 + 134, 620, 120, 32, "Limpar/Deletar", function() self:clearItem() end)
+    ui:button(x2, 620, 120, 32, "SALVAR", function() self:save() end, "Salva o item no servidor")
+    ui:button(x2 + 134, 620, 120, 32, "Limpar/Deletar", function() self:clearItem() end,
+        "Apaga a definição deste item (vira slot vazio)")
 end
 
--- pic é mantido fora da UI de campo (ciclável), com fallback ao def
+-- pic é lido do campo numérico fPic (digitável), com fallback ao def salvo
 function ItemEditor:picValue()
-    if self.pic ~= nil then return self.pic end
     local d = self.defs[self.selected]
-    return (d and d.pic) or 0
+    local base = (d and d.pic) or 0
+    if self.fPic then return math.max(0, W.num(self.fPic, base)) end
+    return base
 end
 
 function ItemEditor:cycleType(dd) self.cur.type = (self.cur.type + dd) % NTYPES; self.dirty = true end
-function ItemEditor:cyclePic(dd) self.pic = math.max(0, self:picValue() + dd); self.dirty = true end
+function ItemEditor:cyclePic(dd)
+    local v = math.max(0, self:picValue() + dd)
+    if self.fPic then self.fPic.value = tostring(v) end
+    self.dirty = true
+end
 function ItemEditor:cycleRarity(dd) self.cur.rarity = (self.cur.rarity + dd) % NRARITY; self.dirty = true end
 function ItemEditor:cycleBind(dd) self.cur.bindType = (self.cur.bindType + dd) % NBIND; self.dirty = true end
 
@@ -182,7 +202,6 @@ end
 function ItemEditor:save()
     local d = self:gather()
     self.defs[self.selected] = d
-    self.pic = nil -- volta a seguir o def salvo
     self.api.saveItem(d)
     self.dirty = false
     self.status = ("Item %d (%s) salvo!"):format(d.num, d.name)
@@ -191,7 +210,6 @@ end
 function ItemEditor:clearItem()
     local d = { num = self.selected, name = "", addStat = { 0, 0, 0, 0, 0 }, statReq = { 0, 0, 0, 0, 0 } }
     self.defs[self.selected] = d
-    self.pic = nil
     self.api.saveItem(d)
     self:buildUI()
     self.status = ("Item %d limpo."):format(self.selected)
@@ -273,10 +291,22 @@ function ItemEditor:draw()
     -- tipo
     love.graphics.print("Tipo:", x2, 66)
     love.graphics.setColor(1, 1, 0.6)
-    love.graphics.print(ITEM_TYPES[self.cur.type] or "?", x2 + 30, 90)
+    love.graphics.print(ITEM_TYPES[self.cur.type] or "?", x2 + 34, 90)
     love.graphics.setColor(1, 1, 1)
-    -- pic
-    love.graphics.print("Pic (ícone): " .. self:picValue(), x2, 122)
+    -- ícone (pic): rótulo + preview ao lado do campo numérico
+    love.graphics.print("Ícone (pic):", x2, 130)
+    local pv = self:picValue()
+    local bxx, byy, bs = x2 + 138, 145, 34
+    love.graphics.setColor(0.06, 0.06, 0.09)
+    love.graphics.rectangle("fill", bxx, byy, bs, bs)
+    love.graphics.setColor(0.3, 0.5, 0.9, 0.7)
+    love.graphics.rectangle("line", bxx, byy, bs, bs)
+    love.graphics.setColor(1, 1, 1)
+    if not ItemGfx.draw(pv, bxx + 1, byy + 1, 1) then
+        love.graphics.setColor(0.5, 0.5, 0.6)
+        love.graphics.print("?", bxx + bs / 2 - 3, byy + bs / 2 - 8)
+        love.graphics.setColor(1, 1, 1)
+    end
     -- dica de data por tipo
     love.graphics.setColor(0.7, 0.7, 0.85)
     love.graphics.print("Data1/2/3 = " .. (DATA_HINT[self.cur.type] or "depende do tipo"), x2, 196)
@@ -299,6 +329,7 @@ function ItemEditor:draw()
     love.graphics.setColor(0.6, 0.6, 0.75)
     love.graphics.print("Clique num item  |  edite  |  SALVAR  |  INSERT/ESC volta", x1, h - 46)
     love.graphics.setColor(1, 1, 1)
+    Picker.draw() -- seletor de som por cima do editor
 end
 
 return ItemEditor

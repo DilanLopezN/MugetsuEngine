@@ -12,6 +12,8 @@ import (
 // defs) continuem passando com o gate de access level ativo.
 func TestMain(m *testing.M) {
 	os.Setenv("MUGETSU_GUEST_ACCESS", "5")
+	maxConnsPerIP = 0
+	ipLimit = &ipLimiter{counts: make(map[string]int)}
 	os.Exit(m.Run())
 }
 

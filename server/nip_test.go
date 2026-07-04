@@ -22,17 +22,18 @@ func TestRankForLevel(t *testing.T) {
 	cases := []struct {
 		level int32
 		want  byte
-	}{{1, RankEstudante}, {9, RankEstudante}, {10, RankGenin}, {25, RankChunin},
-		{50, RankJounin}, {100, RankAnbu}, {200, RankSannin}, {999, RankSannin}}
+	}{{1, RankGrau4}, {99, RankGrau4}, {100, RankGrau3}, {200, RankSemiGrau2},
+		{300, RankGrau2}, {400, RankSemiGrau1}, {500, RankGrau1},
+		{600, RankGrauEspecial1}, {700, RankGrauEspecial}, {999, RankGrauEspecial}}
 	for _, cse := range cases {
 		if got := rankForLevel(cse.level); got != cse.want {
 			t.Errorf("rankForLevel(%d) = %s, quer %s", cse.level, rankName(got), rankName(cse.want))
 		}
 	}
-	// applyRank não rebaixa Kage/Desertor
-	p := &Player{level: 5, rank: RankKage}
-	if p.applyRank() || p.rank != RankKage {
-		t.Fatalf("applyRank rebaixou o Kage")
+	// applyRank não rebaixa rank manual maior.
+	p := &Player{level: 5, rank: RankGrauEspecial}
+	if p.applyRank() || p.rank != RankGrauEspecial {
+		t.Fatalf("applyRank rebaixou o Grau Especial")
 	}
 }
 

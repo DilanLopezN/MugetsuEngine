@@ -144,7 +144,7 @@ function Friends:textinput(t)
 end
 
 -- consome o teclado enquanto a janela está aberta (return/backspace; o resto é
--- engolido para não disparar movimento/jutsu/atalhos por baixo).
+-- engolido para não disparar movimento/técnica/atalhos por baixo).
 function Friends:keypressed(key)
     if not self.visible then return false end
     if key == "backspace" then self.input = Utf8.backspace(self.input)
